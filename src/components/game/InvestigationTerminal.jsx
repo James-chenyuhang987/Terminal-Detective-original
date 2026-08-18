@@ -779,8 +779,15 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       <InsightFlashFX event={insightEvent} onDone={() => setInsightEvent(null)} />
 
       {/* Top HUD */}
-      <div className="flex items-center justify-between px-4 py-2 border-b"
-        style={{ borderColor: `${accentColor}30`, backgroundColor: 'rgba(0,0,0,0.6)' }}>
+      <div className="flex items-center justify-between px-4 py-2 border-b sticky top-0 z-50"
+        style={{
+          borderColor: `${accentColor}30`,
+          background: `linear-gradient(180deg, rgba(10,18,32,0.55) 0%, rgba(2,6,14,0.35) 100%)`,
+          backdropFilter: 'blur(18px) saturate(180%)',
+          WebkitBackdropFilter: 'blur(18px) saturate(180%)',
+          boxShadow: `inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -1px 0 ${accentColor}25, 0 8px 32px rgba(0,0,0,0.45)`,
+          borderRadius: '0 0 16px 16px',
+        }}>
         <div className="flex items-center gap-4">
           <button onClick={onBackToLobby} className="text-xs opacity-40 hover:opacity-80 transition-opacity"
             style={{ color: accentColor }}>{t.lobbyBtn}</button>
