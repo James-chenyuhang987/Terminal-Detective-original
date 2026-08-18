@@ -222,7 +222,8 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       let hiddenBranch = false;
 
       // ── 关键决策节点：挂起自动执行，玩家 30 秒内选择 ──────────────────
-      const isKeyNode = gs.confusion_score > 40 || gs.unlocked_clues.length > 4 || gs.action_points_left < 5;
+      // 每一轮都交由架构师决策 —— 玩家始终掌握剧情走向
+      const isKeyNode = true;
       if (isKeyNode) {
         const fallbackTag = actionTag && Legal_Actions_List.includes(actionTag) ? actionTag : 'search_area';
         addLine(`\n${t.keyDecisionNode}`, 'warning');
