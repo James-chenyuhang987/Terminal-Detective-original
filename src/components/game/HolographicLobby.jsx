@@ -9,6 +9,13 @@ import SpecialtyAttrPanel from '@/components/game/SpecialtyAttrPanel';
 import SynergyPanel from '@/components/game/SynergyPanel';
 import SynergyUnlockFX from '@/components/game/SynergyUnlockFX';
 import { calcTeamSynergy, effectiveAttrs, getEquippedSkillEffects } from '@/game/specialtySystem';
+import AgentLoreTooltip from '@/components/game/AgentLoreTooltip';
+import AgentDossierPanel from '@/components/game/AgentDossierPanel';
+import CaseMatchGauge from '@/components/game/CaseMatchGauge';
+import PresetChips from '@/components/game/PresetChips';
+import DeploySequence from '@/components/game/DeploySequence';
+import { getLore } from '@/game/agentLore';
+import { calcCaseMatchScore } from '@/game/casePresets';
 
 // ── Agent definitions ─────────────────────────────────────────────────────────
 const AGENT_DEFS = [
@@ -192,7 +199,7 @@ function ParticleCanvas({ agents, selectedIdx, accentColor }) {
 }
 
 // ── Holographic Agent Figure ──────────────────────────────────────────────────
-function HoloFigure({ agentDef, isSelected, onClick, index, level }) {
+function HoloFigure({ agentDef, isSelected, onClick, index, level, onHover }) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick(t => t + 1), 80);
@@ -202,7 +209,11 @@ function HoloFigure({ agentDef, isSelected, onClick, index, level }) {
   const scanY = ((tick * 2.5) % 110);
 
   return (
-    <div onClick={onClick} style={{
+    <div onClick={onClick}
+      onMouseEnter={e => onHover?.(index, e.clientX, e.clientY)}
+      onMouseMove={e => onHover?.(index, e.clientX, e.clientY)}
+      onMouseLeave={() => onHover?.(null)}
+      style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center',
       cursor: 'pointer', position: 'relative', zIndex: 3,
       transform: isSelected ? 'scale(1.12) translateY(-10px)' : 'scale(1)',
@@ -415,7 +426,7 @@ function AttrSlider({ label, labelZh, value, max, color, isPercent, onChange }) 
 }
 
 // ── Left: Team Roster + Priority ──────────────────────────────────────────────
-function TeamRosterPanel({ agents, selectedIdx, onSelect, progression, onPriorityChange }) {
+function TeamRosterPanel({ agents, selectedIdx, onSelect, progression, onPriorityChange, onHover }) {
   const lvls = AGENT_DEFS.map((_, i) => getLevelFromXP(progression[i]?.xp || 0));
   return (
     <div style={{
@@ -439,7 +450,11 @@ function TeamRosterPanel({ agents, selectedIdx, onSelect, progression, onPriorit
           const isSelected = selectedIdx === i;
           const xpInfo = getXPToNextLevel(progression[i]?.xp || 0);
           return (
-            <div key={i} onClick={() => onSelect(i)} style={{
+            <div key={i} onClick={() => onSelect(i)}
+              onMouseEnter={e => onHover?.(i, e.clientX, e.clientY)}
+              onMouseMove={e => onHover?.(i, e.clientX, e.clientY)}
+              onMouseLeave={() => onHover?.(null)}
+              style={{
               display: 'flex', alignItems: 'center', gap: 8,
               padding: '10px 12px', cursor: 'pointer',
               borderLeft: `3px solid ${isSelected ? def.color : 'transparent'}`,
@@ -487,7 +502,7 @@ function TeamRosterPanel({ agents, selectedIdx, onSelect, progression, onPriorit
 }
 
 // ── Center: Holographic Stage ─────────────────────────────────────────────────
-function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression, synergy }) {
+function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression, synergy, onHover }) {
   const lvls = AGENT_DEFS.map((_, i) => getLevelFromXP(progression[i]?.xp || 0));
   const [tick, setTick] = useState(0);
   useEffect(() => { const id = setInterval(() => setTick(t => t + 1), 50); return () => clearInterval(id); }, []);
@@ -567,7 +582,7 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression, sy
         {AGENT_DEFS.map((def, i) => (
           <HoloFigure
             key={i} agentDef={def} isSelected={selectedIdx === i}
-            index={i} level={lvls[i]} onClick={() => onSelect(i)}
+            index={i} level={lvls[i]} onClick={() => onSelect(i)} onHover={onHover}
           />
         ))}
       </div>
@@ -616,11 +631,12 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression, sy
 
 // ── Right: Attribute Config + Skill Tree ─────────────────────────────────────
 function AttributePanel({ agent, agentDef, agentIdx, spec, onSpecChange, allAgents }) {
-  const [tab, setTab] = useState('attrs'); // 'attrs' | 'skills'
+  const [tab, setTab] = useState('attrs'); // 'attrs' | 'skills' | 'dossier'
 
   const tabs = [
-    { key: 'attrs',  label: '属性配置', icon: '⚙️' },
-    { key: 'skills', label: '技能树',   icon: '🌐' },
+    { key: 'attrs',   label: '属性配置', icon: '⚙️' },
+    { key: 'skills',  label: '技能树',   icon: '🌐' },
+    { key: 'dossier', label: '档案',     icon: '📁' },
   ];
 
   return (
@@ -676,6 +692,7 @@ function AttributePanel({ agent, agentDef, agentIdx, spec, onSpecChange, allAgen
                   size={150}
                 />
               </div>
+              <CaseMatchGauge agents={allAgents} />
               <SpecialtyAttrPanel
                 agentIdx={agentIdx}
                 spec={spec}
@@ -690,6 +707,14 @@ function AttributePanel({ agent, agentDef, agentIdx, spec, onSpecChange, allAgen
           )}
           {tab === 'skills' && (
             <SkillTreePanel agentIdx={agentIdx} />
+          )}
+          {tab === 'dossier' && (
+            <AgentDossierPanel
+              agentIdx={agentIdx}
+              color={agentDef.color}
+              icon={agentDef.icon}
+              roleZh={agentDef.roleZh}
+            />
           )}
         </div>
       </div>
@@ -726,7 +751,7 @@ function StatusBar() {
 }
 
 // ── Deploy Controls ───────────────────────────────────────────────────────────
-function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
+function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy, onApplyPreset }) {
   const [deploying, setDeploying] = useState(false);
   const [flash, setFlash] = useState(false);
   const prevSynergy = useRef(synergy);
@@ -741,9 +766,8 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
     }
   }, [synergy]);
 
-  const handleDeploy = async () => {
+  const handleDeploy = () => {
     setDeploying(true);
-    await new Promise(r => setTimeout(r, 700));
     onDeploy();
   };
 
@@ -779,6 +803,8 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
           {b.label}
         </button>
       ))}
+
+      <PresetChips onApply={onApplyPreset} />
 
       {/* ── Inline TEAM SYNERGY meter ── */}
       <div style={{
@@ -927,6 +953,19 @@ export default function HolographicLobby({ onDeploy }) {
     if (fresh.length) setUnlockQueue(q => [...q, ...fresh]);
   }, [synergy.active.map(s => s.id).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [hover, setHover] = useState(null); // { idx, x, y }
+  const handleHover = useCallback((idx, x, y) => {
+    setHover(idx === null || idx === undefined ? null : { idx, x, y });
+  }, []);
+
+  const [showSequence, setShowSequence] = useState(false);
+  const matchForecast = calcCaseMatchScore(agents).score;
+
+  const applyPreset = useCallback((preset) => {
+    setSpecs(preset.specs.map(s => ({ ...s })));
+    setPriorities(preset.priorities.map(p => [...p]));
+  }, []);
+
   const handleDeploy = () => {
     LocalStorage.saveTeamConfig({ specs, priorities });
     const skillEffects = getEquippedSkillEffects();
@@ -1017,12 +1056,14 @@ export default function HolographicLobby({ onDeploy }) {
           agents={agents} selectedIdx={selectedIdx}
           onSelect={setSelectedIdx} progression={progression}
           onPriorityChange={updatePriority}
+          onHover={handleHover}
         />
         <HoloStage
           agents={agents} selectedIdx={selectedIdx}
           onSelect={setSelectedIdx} accentColor={accentColor}
           progression={progression}
           synergy={synergy}
+          onHover={handleHover}
         />
         <AttributePanel
           agent={agents[selectedIdx]}
@@ -1034,8 +1075,28 @@ export default function HolographicLobby({ onDeploy }) {
         />
       </div>
 
+      {/* 探员档案悬浮预览 */}
+      {hover && (
+        <AgentLoreTooltip
+          lore={getLore(hover.idx)}
+          color={AGENT_DEFS[hover.idx].color}
+          icon={AGENT_DEFS[hover.idx].icon}
+          roleZh={AGENT_DEFS[hover.idx].roleZh}
+          x={hover.x} y={hover.y}
+        />
+      )}
+
+      {/* 部署过场动画 */}
+      {showSequence && (
+        <DeploySequence
+          matchScore={matchForecast}
+          onComplete={() => { setShowSequence(false); handleDeploy(); }}
+        />
+      )}
+
       <DeployControls
-        onDeploy={handleDeploy}
+        onApplyPreset={applyPreset}
+        onDeploy={() => setShowSequence(true)}
         onSave={() => LocalStorage.saveTeamConfig({ specs, priorities })}
         onLoad={() => {
           const s = LocalStorage.loadTeamConfig();
