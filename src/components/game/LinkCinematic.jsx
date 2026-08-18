@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLang } from '@/lib/lang.jsx';
+import FusionForgeFX from '@/components/game/FusionForgeFX';
 
 // 推理重演过场：图标飞入碰撞 → 闪光 → 打字机真相碎片 → 进度条计数
 export default function LinkCinematic({ data, onDone }) {
   const { lang } = useLang();
   const zh = lang === 'zh';
-  const [phase, setPhase] = useState('fly');   // fly → flash → type → progress
+  const [phase, setPhase] = useState('forge'); // forge → fly → flash → type → progress
   const [typed, setTyped] = useState('');
   const [showSkip, setShowSkip] = useState(false);
   const [progressVal, setProgressVal] = useState(data.fragmentsBefore || 0);
@@ -14,13 +15,16 @@ export default function LinkCinematic({ data, onDone }) {
   const total = data.fragmentsTotal || 7;
   const fullText = (data.narrative || '') + (data.villain_memory ? `\n\n${zh ? '▚ 凶手视角回忆' : '▚ KILLER\'S MEMORY'}\n${data.villain_memory}` : '');
 
+  // 熔炼视效结束后才进入重演过场
   useEffect(() => {
+    if (phase !== 'fly') return;
     const push = (fn, ms) => timers.current.push(setTimeout(fn, ms));
     push(() => setPhase('flash'), 420);
     push(() => setPhase('type'), 900);
     push(() => setShowSkip(true), 5000);
     return () => timers.current.forEach(clearTimeout);
-  }, []);
+  }, [phase]);
+
 
   // typewriter
   useEffect(() => {
@@ -52,6 +56,17 @@ export default function LinkCinematic({ data, onDone }) {
 
   const flying = phase === 'fly';
   const flashing = phase === 'flash';
+
+  if (phase === 'forge') {
+    return (
+      <FusionForgeFX
+        clueA={data.clueA}
+        clueB={data.clueB}
+        isCore={!!data.is_core_link}
+        onDone={() => setPhase('fly')}
+      />
+    );
+  }
 
   return (
     <div style={{
