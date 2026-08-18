@@ -9,11 +9,11 @@ import { SKILL_TREES } from './agentProgression';
 export const SPECIALTY_BUDGET = 20;
 
 export const ATTR_MAX = {
-  logic_power: 100,
-  observation_focus: 100,
-  confusion_resistance: 100,
+  logic_power: 40,
+  observation_focus: 40,
+  confusion_resistance: 40,
   ap_cost_discount: 30,
-  hack_level: 100,
+  hack_level: 40,
 };
 
 export const ATTR_META = [
@@ -28,17 +28,17 @@ export const ATTR_META = [
 export const AGENT_SPECIALTIES = [
   {
     id: 'NEXUS-01',
-    base_attrs: { logic_power: 78, observation_focus: 60, confusion_resistance: 72, ap_cost_discount: 15, hack_level: 20 },
+    base_attrs: { logic_power: 20, observation_focus: 10, confusion_resistance: 10, ap_cost_discount: 10, hack_level: 10 },
     specialty_slots: ['logic_power', 'confusion_resistance'],
   },
   {
     id: 'AURORA-09',
-    base_attrs: { logic_power: 64, observation_focus: 80, confusion_resistance: 55, ap_cost_discount: 10, hack_level: 20 },
+    base_attrs: { logic_power: 10, observation_focus: 20, confusion_resistance: 10, ap_cost_discount: 10, hack_level: 10 },
     specialty_slots: ['observation_focus', 'logic_power'],
   },
   {
     id: 'CIPHER-47',
-    base_attrs: { logic_power: 45, observation_focus: 40, confusion_resistance: 68, ap_cost_discount: 20, hack_level: 75 },
+    base_attrs: { logic_power: 10, observation_focus: 10, confusion_resistance: 10, ap_cost_discount: 10, hack_level: 20 },
     specialty_slots: ['hack_level', 'ap_cost_discount'],
   },
 ];
@@ -80,27 +80,27 @@ export const SYNERGY_SKILLS = [
     name: '交叉验证',
     icon: '🔗',
     color: '#00e5ff',
-    condition: 'NEXUS 逻辑≥85 + AURORA 观察≥85',
+    condition: 'NEXUS 逻辑≥30 + AURORA 观察≥30',
     desc: '推理连线难度降低，AI 更容易认可线索间的逻辑关联',
-    check: (a) => a[0].logic_power >= 85 && a[1].observation_focus >= 85,
+    check: (a) => a[0].logic_power >= 30 && a[1].observation_focus >= 30,
   },
   {
     id: 'digital_forensics',
     name: '数字法证',
     icon: '🧪',
     color: '#a78bfa',
-    condition: 'CIPHER 黑客≥85 + AURORA 观察≥85',
+    condition: 'CIPHER 黑客≥30 + AURORA 观察≥30',
     desc: '法证/黑客类行动线索发现率 +20%',
-    check: (a) => a[2].hack_level >= 85 && a[1].observation_focus >= 85,
+    check: (a) => a[2].hack_level >= 30 && a[1].observation_focus >= 30,
   },
   {
     id: 'ghost_protocol',
     name: '幽灵协议',
     icon: '👻',
     color: '#ff6b35',
-    condition: 'CIPHER 黑客≥85 + NEXUS 抗干扰≥80',
+    condition: 'CIPHER 黑客≥30 + NEXUS 抗干扰≥25',
     desc: '危机事件惩罚额外降低 20%',
-    check: (a) => a[2].hack_level >= 85 && a[0].confusion_resistance >= 80,
+    check: (a) => a[2].hack_level >= 30 && a[0].confusion_resistance >= 25,
   },
 ];
 

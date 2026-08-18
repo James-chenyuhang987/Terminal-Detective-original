@@ -17,7 +17,7 @@ const AGENT_DEFS = [
     stance: 'analytical',
     desc: '逻辑主宰：在复杂推理链中获得额外15%逻辑加成。复杂推理优先。',
     traitEn: 'Logic',
-    attrs: { logic_power: 78, observation_focus: 60, confusion_resistance: 72, ap_cost_discount: 15, hack_level: 20 },
+    attrs: { logic_power: 20, observation_focus: 10, confusion_resistance: 10, ap_cost_discount: 10, hack_level: 10 },
   },
   {
     id: 'AURORA-09', name: 'AURORA-09', role: 'Forensic Analyst',
@@ -25,7 +25,7 @@ const AGENT_DEFS = [
     stance: 'analytical',
     desc: '精准之眼：证据分析时线索发现率提升20%。观察型行动优先。',
     traitEn: 'Observation',
-    attrs: { logic_power: 64, observation_focus: 80, confusion_resistance: 55, ap_cost_discount: 10, hack_level: 20 },
+    attrs: { logic_power: 10, observation_focus: 20, confusion_resistance: 10, ap_cost_discount: 10, hack_level: 10 },
   },
   {
     id: 'CIPHER-47', name: 'CIPHER-47', role: 'Tech Specialist',
@@ -33,7 +33,7 @@ const AGENT_DEFS = [
     stance: 'cautious',
     desc: '幽灵协议：数字渗透时被发现风险降低30%。黑客类行动优先。',
     traitEn: 'Hacker',
-    attrs: { logic_power: 45, observation_focus: 40, confusion_resistance: 68, ap_cost_discount: 20, hack_level: 75 },
+    attrs: { logic_power: 10, observation_focus: 10, confusion_resistance: 10, ap_cost_discount: 10, hack_level: 20 },
   },
 ];
 
@@ -492,7 +492,7 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression, sy
   useEffect(() => { const id = setInterval(() => setTick(t => t + 1), 50); return () => clearInterval(id); }, []);
   const teamPower = Math.round(agents.reduce((s, a) =>
     s + (a.logic_power || 0) + (a.observation_focus || 0) + (a.confusion_resistance || 0) +
-    (a.ap_cost_discount || 0) + (a.hack_level || 0), 0) / 1290 * 100);
+    (a.ap_cost_discount || 0) + (a.hack_level || 0), 0) / 240 * 100);
 
   return (
     <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column' }}>
@@ -931,7 +931,7 @@ export default function HolographicLobby({ onDeploy }) {
         hack_level: Math.max(...agents.map(a => a.hack_level || 0)),
       },
       engine_modifiers: {
-        confusion_resistance: agents.reduce((s, a) => s + (a.confusion_resistance || 0), 0) / 300,
+        confusion_resistance: agents.reduce((s, a) => s + (a.confusion_resistance || 0), 0) / 120,
         ap_cost_discount: agents.reduce((s, a) => s + (a.ap_cost_discount || 0), 0) / 90,
       },
       // ── 协同 + 技能效果随部署打包，主玩法真实生效 ──
