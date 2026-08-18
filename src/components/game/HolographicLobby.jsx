@@ -525,7 +525,7 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression, sy
 
       {/* Case preview floating */}
       <div style={{
-        position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
+        position: 'absolute', top: -2, left: '50%', transform: 'translateX(-50%)',
         width: 268, zIndex: 10,
         border: '1px solid rgba(255,58,96,0.35)', borderRadius: 10,
         background: 'rgba(2,4,14,0.92)', backdropFilter: 'blur(10px)',
