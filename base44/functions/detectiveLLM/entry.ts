@@ -148,6 +148,30 @@ Return JSON:`,
         },
       };
 
+    case 'link_check':
+      return {
+        prompt: `You are a detective logic judge in a cyberpunk mystery game. The player manually linked two clues, claiming they are logically connected and together reveal something about the case.
+
+Case truth (secret, for your judgment only): ${str(p.truth_summary)}
+
+Clue A: ${str(p.clue_a_keyword, 200)} — ${str(p.clue_a_desc, 600)}
+Clue B: ${str(p.clue_b_keyword, 200)} — ${str(p.clue_b_desc, 600)}
+
+${p.synergy_active ? 'The team has the "Cross Validation" synergy skill active: be MORE LENIENT — accept the link if there is any plausible logical connection.' : 'Be strict: only accept the link if the two clues genuinely reinforce or explain each other within the case truth.'}
+
+Judge whether linking these two clues is a valid deduction. If valid, write a dramatic 1-2 sentence narrative revelation (in Chinese) of what this connection uncovers about the case — a real insight grounded in the case truth, without spoiling the full solution. If invalid, set reveal to a short Chinese sentence explaining why the logic does not hold.
+
+Return JSON only.`,
+        schema: {
+          type: 'object',
+          properties: {
+            is_valid: { type: 'boolean' },
+            reveal: { type: 'string' },
+          },
+          required: ['is_valid', 'reveal'],
+        },
+      };
+
     case 'summarize':
       return {
         prompt: `Summarize the investigation progress for agent ${str(p.agent_name, 80)} in 2 sentences.

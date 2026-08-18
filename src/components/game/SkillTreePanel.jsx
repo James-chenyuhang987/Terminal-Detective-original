@@ -171,6 +171,17 @@ function SkillTooltip({ skill, position, color, state, canvasW }) {
         </div>
       </div>
       <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.52rem', lineHeight: 1.6 }}>{skill.desc}</div>
+      {state === 'equipped' && (
+        <div style={{
+          marginTop: 6, padding: '4px 7px', borderRadius: 4,
+          border: '1px solid #00ff8840', background: '#00ff8810',
+        }}>
+          <span style={{ color: '#00ff88', fontSize: '0.44rem', fontWeight: 900 }}>◉ 本局效果</span>
+          <div style={{ color: '#00ff88cc', fontSize: '0.46rem', marginTop: 2, lineHeight: 1.5 }}>
+            部署后真实生效：{skill.desc}
+          </div>
+        </div>
+      )}
       {state === 'available' && (
         <div style={{ marginTop: 6, color, fontSize: '0.48rem', background: color + '15', borderRadius: 4, padding: '3px 6px', textAlign: 'center' }}>
           点击装备

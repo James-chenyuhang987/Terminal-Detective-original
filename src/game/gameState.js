@@ -85,31 +85,65 @@ export function popCheckpoint(state) {
 }
 
 // ── State Mutation Helper ─────────────────────────────────────────────────
-export function applySettlementResult(state, settlement, agentStrategy) {
+export function applySettlementResult(state, settlement, agentStrategy, caseData) {
   const newState = { ...state };
+  // 已装备技能效果 + 协同技能（大厅配置真实生效）
+  const fx = agentStrategy?.skill_effects || {};
+  const synergySkills = agentStrategy?.synergy_skills || [];
+
+  // 量子幽灵：完全免疫陷阱事件
+  if (settlement.is_trap && fx.trap_immunity) {
+    settlement = { ...settlement, is_trap: false, trap_narration: null };
+  }
 
   // HP change
   newState.current_hp = Math.max(0, Math.min(100,
     newState.current_hp + (settlement.health_change || 0)
   ));
 
-  // AP cost — apply discount from agent modifier
-  const apDiscount = agentStrategy?.engine_modifiers?.ap_cost_discount || 0;
+  // AP cost — apply discount from agent modifier + skill effects
+  const apDiscount = Math.min(0.6,
+    (agentStrategy?.engine_modifiers?.ap_cost_discount || 0) + (fx.ap_cost_discount || 0));
   const apCost = Math.max(1, Math.round((settlement.time_cost || 1) * (1 - apDiscount)));
   newState.action_points_left = Math.max(0, newState.action_points_left - apCost);
 
   // New clues — strict ID validation
-  const newClues = (settlement.new_clues_unlocked || []).filter(id =>
+  let incomingClues = settlement.new_clues_unlocked || [];
+
+  // 数字法证协同：法证/黑客类行动线索发现率 +20%
+  const forensicActions = ['analyze_forensics', 'hack_terminal', 'check_cctv', 'access_database'];
+  const isForensic = forensicActions.includes(state.last_action) || forensicActions.includes(settlement.action_name);
+  const allIds = caseData?.clue_dictionary?.map(c => c.clue_id) || [];
+  const lockedIds = allIds.filter(id => !state.unlocked_clues.includes(id) && !incomingClues.includes(id));
+  if (synergySkills.includes('digital_forensics') && isForensic && lockedIds.length > 0 && Math.random() < 0.20) {
+    incomingClues = [...incomingClues, lockedIds[Math.floor(Math.random() * lockedIds.length)]];
+  }
+  // 证据联想技能：每回合概率额外发现一条线索
+  if (fx.bonus_clue_chance && lockedIds.length > 0 && Math.random() < fx.bonus_clue_chance) {
+    const pick = lockedIds[Math.floor(Math.random() * lockedIds.length)];
+    if (!incomingClues.includes(pick)) incomingClues = [...incomingClues, pick];
+  }
+
+  const newClues = incomingClues.filter(id =>
     id && !newState.unlocked_clues.includes(id)
   );
   newState.unlocked_clues = [...newState.unlocked_clues, ...newClues];
   newState.unlocked_clues_set = new Set(newState.unlocked_clues);
 
-  // Confusion — apply confusion_resistance modifier
-  const resistance = agentStrategy?.engine_modifiers?.confusion_resistance || 0;
+  // Confusion — apply confusion_resistance modifier + skill/synergy effects
+  const resistance = Math.min(0.8,
+    (agentStrategy?.engine_modifiers?.confusion_resistance || 0) + (fx.confusion_resistance || 0));
   const baseConfusion = settlement.confusion_increase || 0;
-  const actualConfusion = Math.round(baseConfusion * (1 - resistance));
+  let actualConfusion = Math.round(baseConfusion * (1 - resistance));
+  // 专长过载惩罚：混乱增长 +15%
+  if (agentStrategy?.specialty_overload) {
+    actualConfusion = Math.round(actualConfusion * 1.15);
+  }
   newState.confusion_score = Math.min(100, newState.confusion_score + actualConfusion);
+  // 全息扫描技能：混乱值每轮自动回落
+  if (fx.confusion_regen) {
+    newState.confusion_score = Math.max(0, newState.confusion_score - fx.confusion_regen);
+  }
 
   // Conflict dictionary check — extra confusion if mutually exclusive clues both held
   // (checked here locally so no extra API call)

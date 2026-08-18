@@ -3,7 +3,12 @@ import { ReAct_Enum, Legal_Actions_List, Phase_Color_Map, Case_Data_Lvl_01 } fro
 import { useLang } from '@/lib/lang.jsx';
 import MiniMap from '@/components/game/MiniMap';
 import { createInitialGameState, generateObservation, applySettlementResult, LocalStorage, pushCheckpoint, popCheckpoint, checkConflictClues } from '@/game/gameState';
-import { streamThinkSSE, getAction, settleAction, getNPCDialogue, judgeReport, branchCheck, parseActionTag } from '@/game/llmClient';
+import { streamThinkSSE, getAction, settleAction, getNPCDialogue, judgeReport, branchCheck, parseActionTag, linkCheck } from '@/game/llmClient';
+import { nextCrisisIn, rollCrisis, applyCrisisChoice } from '@/game/crisisEvents';
+import DecisionPanel from '@/components/game/DecisionPanel';
+import CrisisAlert from '@/components/game/CrisisAlert';
+import InsightFlashFX from '@/components/game/InsightFlashFX';
+import LinkBoard from '@/components/game/LinkBoard';
 import AIProcessingIndicator from '@/components/game/AIProcessingIndicator';
 import ClueCard from '@/components/game/ClueCard';
 import EvidenceBoard from '@/components/game/EvidenceBoard';
@@ -63,6 +68,15 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
   const [synergyEvent, setSynergyEvent] = useState(null);
   const [showGameOver, setShowGameOver] = useState(false);
   const [finalJudgeResult, setFinalJudgeResult] = useState(null);
+  // ── 关键决策 / 危机事件 / 推理连线 ──
+  const [playerDecisionPending, setPlayerDecisionPending] = useState(null);
+  const [crisis, setCrisis] = useState(null);
+  const [insightEvent, setInsightEvent] = useState(null);
+  const [showLinkBoard, setShowLinkBoard] = useState(false);
+  const [linkedPairs, setLinkedPairs] = useState([]);
+  const [isLinkChecking, setIsLinkChecking] = useState(false);
+  const decisionResolveRef = useRef(null);
+  const nextCrisisTurnRef = useRef(nextCrisisIn());
 
   const triggerSynergy = useCallback((type, clue) => {
     setSynergyEvent({
@@ -192,7 +206,34 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       stopStressTimer();
       if (ctrl.signal.aborted) { setIsProcessing(false); return; }
 
-      const actionTag = parseActionTag(actionText);
+      let actionTag = parseActionTag(actionText);
+
+      // ── 关键决策节点：挂起自动执行，玩家 30 秒内选择 ──────────────────
+      const isKeyNode = gs.confusion_score > 40 || gs.unlocked_clues.length > 4 || gs.action_points_left < 5;
+      if (isKeyNode) {
+        const recommended = actionTag && Legal_Actions_List.includes(actionTag) ? actionTag : 'search_area';
+        const reasons = [];
+        if (gs.confusion_score > 40) reasons.push('混乱值超过 40');
+        if (gs.unlocked_clues.length > 4) reasons.push('已解锁线索超过 4 条');
+        if (gs.action_points_left < 5) reasons.push('剩余 AP 不足 5');
+        const aggressive = recommended !== 'present_evidence' ? 'present_evidence' : 'interrogate_suspect';
+        const risky = recommended !== 'hack_terminal' ? 'hack_terminal' : 'bribe_informant';
+        addLine('\n⏸ 关键决策节点 — AI 自动执行已挂起，等待架构师指令', 'warning');
+        setPlayerDecisionPending({
+          recommended,
+          reason: reasons.join('、'),
+          options: [
+            { tag: recommended, risk: '稳健', riskColor: '#00ff88', desc: 'AI 综合当前线索链得出的最优推进方案' },
+            { tag: aggressive, risk: '激进', riskColor: '#ffaa00', desc: '主动出击施压，可能快速突破，也可能推高混乱值' },
+            { tag: risky, risk: '高风险', riskColor: '#ff3860', desc: '高收益高风险，失败可能触发对抗事件' },
+          ],
+        });
+        actionTag = await new Promise(resolve => { decisionResolveRef.current = resolve; });
+        setPlayerDecisionPending(null);
+        decisionResolveRef.current = null;
+        addLine(`\n🎯 架构师指令确认：[${String(actionTag).toUpperCase()}]`, 'action');
+      }
+
       const isLegal = actionTag && Legal_Actions_List.includes(actionTag);
 
       if (actionTag) {
@@ -209,8 +250,9 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         isIllegal: !isLegal
       });
 
-      // Apply results — pass agentStrategy for resistance/discount modifiers
-      const { newState, newClues } = applySettlementResult(gs, settlement, agentStrategy);
+      // Apply results — pass agentStrategy for resistance/discount/skill modifiers
+      settlement.action_name = actionTag || 'search_area';
+      const { newState, newClues } = applySettlementResult(gs, settlement, agentStrategy, caseData);
       newState.lastAction = actionTag;
       newState.last_action = actionTag;
 
@@ -229,6 +271,32 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         { role: 'assistant', content: `[THINK] ${fullThought}\n[ACTION] ${actionTag}` },
         { role: 'user', content: `[RESULT] ${settlement.action_narration}` }
       ].slice(-12);
+
+      // ── 证据危机延期结算：行动有 50% 概率顺带保全，超时永久丢失 ──────
+      if (newState.evidence_crisis) {
+        const ec = newState.evidence_crisis;
+        if (newState.unlocked_clues.includes(ec.clue_id) === false) {
+          newState.evidence_crisis = null;
+        } else if (Math.random() < 0.5) {
+          addLine(`\n🛡️ 本轮行动的余波顺带加密封存了证据「${ec.keyword}」！威胁解除。`, 'success');
+          newState.evidence_crisis = null;
+        } else if (newState.turn_count > ec.deadline) {
+          newState.unlocked_clues = newState.unlocked_clues.filter(id => id !== ec.clue_id);
+          newState.unlocked_clues_set = new Set(newState.unlocked_clues);
+          setLinkedPairs(prev => prev.filter(p => p.a !== ec.clue_id && p.b !== ec.clue_id));
+          addLine(`\n💀 证据「${ec.keyword}」已被销毁，永久丢失！`, 'error');
+          newState.evidence_crisis = null;
+        } else {
+          addLine(`\n⏳ 证据「${ec.keyword}」仍处于销毁倒计时（第 ${ec.deadline} 轮前需保全）`, 'warning');
+        }
+      }
+
+      // ── 危机事件引擎：每 4-6 轮随机触发 ──────────────────────────────
+      if (newState.turn_count >= nextCrisisTurnRef.current) {
+        nextCrisisTurnRef.current = newState.turn_count + nextCrisisIn();
+        const evt = rollCrisis(newState, caseData);
+        setTimeout(() => setCrisis(evt), 900);
+      }
 
       setGameState(newState);
 
@@ -352,11 +420,83 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         npcId: selectedNPC.npc_id,
         agentStatement: msg,
         gameState,
-        caseData
+        caseData,
+        agentStrategy
       });
       setNpcDialogue(prev => [...prev, { role: 'npc', text: result.response, name: result.npc_name }]);
+      // 破防审讯技能：自动追问 + 概率揭示新线索
+      if (result.followup) {
+        setNpcDialogue(prev => [...prev,
+          { role: 'system', text: '💥 技能「破防审讯」发动 — 探员抓住破绽步步紧逼…' },
+          { role: 'npc', text: result.followup, name: result.npc_name },
+        ]);
+        if (result.bonus_clue && !gameStateRef.current.unlocked_clues.includes(result.bonus_clue)) {
+          const clue = caseData.clue_dictionary.find(c => c.clue_id === result.bonus_clue);
+          setGameState(prev => {
+            const clues = [...prev.unlocked_clues, result.bonus_clue];
+            return { ...prev, unlocked_clues: clues, unlocked_clues_set: new Set(clues) };
+          });
+          setNewClueIds(prev => [...prev, result.bonus_clue]);
+          setTimeout(() => setNewClueIds(prev => prev.filter(id => id !== result.bonus_clue)), 3000);
+          addLine(`\n🔍 破防审讯揭示新线索：${clue?.visual_icon || '🔍'} ${clue?.keyword || result.bonus_clue}`, 'success');
+          if (clue) triggerSynergy('clue_converge', clue);
+        }
+      }
     } finally {
       setIsProcessing(false);
+    }
+  };
+
+  // ── 危机事件应对 ──────────────────────────────────────────────────────────
+  const handleCrisisChoice = (choiceId) => {
+    const evt = crisis;
+    setCrisis(null);
+    if (!evt) return;
+    const { changes, resultText } = applyCrisisChoice(evt, choiceId, gameStateRef.current, agentStrategy);
+    addLine(`\n🚨 ${resultText}`, changes.confusion_delta > 0 ? 'warning' : 'success');
+    setGameState(prev => {
+      const next = { ...prev };
+      if (changes.confusion_delta) next.confusion_score = Math.max(0, Math.min(100, next.confusion_score + changes.confusion_delta));
+      if (changes.ap_delta) next.action_points_left = Math.max(0, next.action_points_left + changes.ap_delta);
+      if (changes.reputation_delta) next.reputation = Math.max(0, next.reputation + changes.reputation_delta);
+      if (changes.defer_evidence) next.evidence_crisis = changes.defer_evidence;
+      return next;
+    });
+    if (changes.reopen_npc) {
+      const npc = caseData.npcs.find(n => n.npc_id === changes.reopen_npc);
+      if (npc) handleNPCTalk(npc);
+    }
+  };
+
+  // ── 推理连线：AI 判定推理有效性 ───────────────────────────────────────────
+  const handleLink = async (aId, bId) => {
+    const clueA = caseData.clue_dictionary.find(c => c.clue_id === aId);
+    const clueB = caseData.clue_dictionary.find(c => c.clue_id === bId);
+    if (!clueA || !clueB || isLinkChecking) return;
+    setIsLinkChecking(true);
+    try {
+      const synergyActive = (agentStrategy?.synergy_skills || []).includes('cross_validation');
+      const result = await linkCheck({ clueA, clueB, caseData, synergyActive });
+      setLinkedPairs(prev => [...prev, { a: aId, b: bId, valid: result.is_valid }]);
+      if (result.is_valid) {
+        setInsightEvent({
+          id: Date.now(),
+          reveal: result.reveal,
+          keywordA: clueA.keyword, iconA: clueA.visual_icon,
+          keywordB: clueB.keyword, iconB: clueB.visual_icon,
+          synergy: synergyActive,
+        });
+        addLine(`\n⚡ 推理突破！${clueA.visual_icon} ${clueA.keyword} ⟺ ${clueB.visual_icon} ${clueB.keyword}`, 'success');
+        addLine(`   └─ ${result.reveal}`, 'narration');
+      } else {
+        addLine(`\n✕ 逻辑不成立：${clueA.keyword} ⟷ ${clueB.keyword}（混乱值 +1）`, 'error');
+        addLine(`   └─ ${result.reveal}`, 'clue-desc');
+        setGameState(prev => ({ ...prev, confusion_score: Math.min(100, prev.confusion_score + 1) }));
+      }
+    } catch (err) {
+      addLine(`\n❌ 推理验证失败：${err.message}`, 'error');
+    } finally {
+      setIsLinkChecking(false);
     }
   };
 
@@ -443,6 +583,20 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         }} />
       )}
 
+      {/* 关键决策面板 */}
+      {playerDecisionPending && (
+        <DecisionPanel
+          pending={playerDecisionPending}
+          onChoose={(tag) => decisionResolveRef.current?.(tag)}
+        />
+      )}
+
+      {/* 危机事件警报 */}
+      {crisis && <CrisisAlert event={crisis} onChoose={handleCrisisChoice} />}
+
+      {/* 推理突破高潮特效 */}
+      <InsightFlashFX event={insightEvent} onDone={() => setInsightEvent(null)} />
+
       {/* Top HUD */}
       <div className="flex items-center justify-between px-4 py-2 border-b"
         style={{ borderColor: `${accentColor}30`, backgroundColor: 'rgba(0,0,0,0.6)' }}>
@@ -471,17 +625,33 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
           ))}
         </div>
         <div className="flex gap-2">
-          <button onClick={() => { setShowFlowMap(m => !m); setShowBoard(false); setShowDecisionLog(false); }}
+          <button onClick={() => { setShowLinkBoard(l => !l); setShowBoard(false); setShowDecisionLog(false); setShowFlowMap(false); }}
+            className="text-xs px-3 py-1 rounded border transition-all"
+            style={{ borderColor: '#00ffff50', color: '#00ffff', backgroundColor: showLinkBoard ? '#00ffff20' : 'transparent', position: 'relative' }}>
+            🔗 LINK
+            {linkedPairs.filter(p => p.valid).length > 0 && (
+              <span style={{
+                position: 'absolute', top: -4, right: -4,
+                width: 14, height: 14, borderRadius: '50%',
+                background: '#00ffff', color: '#000',
+                fontSize: '0.45rem', fontWeight: 900,
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>
+                {linkedPairs.filter(p => p.valid).length}
+              </span>
+            )}
+          </button>
+          <button onClick={() => { setShowFlowMap(m => !m); setShowBoard(false); setShowDecisionLog(false); setShowLinkBoard(false); }}
             className="text-xs px-3 py-1 rounded border transition-all"
             style={{ borderColor: '#a78bfa50', color: '#a78bfa', backgroundColor: showFlowMap ? '#a78bfa20' : 'transparent' }}>
             {t.btnMap}
           </button>
-          <button onClick={() => { setShowBoard(b => !b); setShowDecisionLog(false); setShowFlowMap(false); }}
+          <button onClick={() => { setShowBoard(b => !b); setShowDecisionLog(false); setShowFlowMap(false); setShowLinkBoard(false); }}
             className="text-xs px-3 py-1 rounded border transition-all"
             style={{ borderColor: `${accentColor}50`, color: accentColor, backgroundColor: showBoard ? `${accentColor}20` : 'transparent' }}>
             {t.btnBoard}
           </button>
-          <button onClick={() => { setShowDecisionLog(d => !d); setShowBoard(false); setShowFlowMap(false); }}
+          <button onClick={() => { setShowDecisionLog(d => !d); setShowBoard(false); setShowFlowMap(false); setShowLinkBoard(false); }}
             className="text-xs px-3 py-1 rounded border transition-all"
             style={{ borderColor: '#ffaa0050', color: '#ffaa00', backgroundColor: showDecisionLog ? '#ffaa0020' : 'transparent', position: 'relative' }}>
             {t.btnLog}
@@ -624,7 +794,16 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         {/* Right Sidebar */}
         <div className="w-72 border-l flex flex-col overflow-hidden"
           style={{ borderColor: `${accentColor}20`, backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          {showFlowMap ? (
+          {showLinkBoard ? (
+            <LinkBoard
+              clues={caseData.clue_dictionary}
+              unlockedIds={gameState.unlocked_clues}
+              linkedPairs={linkedPairs}
+              onLink={handleLink}
+              isChecking={isLinkChecking}
+              accentColor={accentColor}
+            />
+          ) : showFlowMap ? (
             <CaseFlowMap
               gameState={gameState}
               caseData={caseData}

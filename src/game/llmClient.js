@@ -107,8 +107,24 @@ export async function settleAction({ actionName, gameState, caseData, isIllegal 
   };
 }
 
+// ── Link Check — 推理连线判定 ─────────────────────────────────────────────
+export async function linkCheck({ clueA, clueB, caseData, synergyActive }) {
+  const result = await llmJson('link_check', {
+    truth_summary: caseData.truth_summary,
+    clue_a_keyword: clueA.keyword,
+    clue_a_desc: clueA.description,
+    clue_b_keyword: clueB.keyword,
+    clue_b_desc: clueB.description,
+    synergy_active: !!synergyActive,
+  });
+  if (!result || typeof result.is_valid !== 'boolean') {
+    return { is_valid: false, reveal: '推理验证失败，请重试。' };
+  }
+  return result;
+}
+
 // ── NPC Dialogue ──────────────────────────────────────────────────────────
-export async function getNPCDialogue({ npcId, agentStatement, gameState, caseData }) {
+export async function getNPCDialogue({ npcId, agentStatement, gameState, caseData, agentStrategy }) {
   const npc = caseData.npcs?.find(n => n.npc_id === npcId);
   if (!npc) return { response: 'No response.', npc_name: 'Unknown' };
 
@@ -126,6 +142,26 @@ export async function getNPCDialogue({ npcId, agentStatement, gameState, caseDat
     known_clues: knownClues,
     agent_statement: agentStatement,
   });
+
+  // 破防审讯技能：NPC 回避时自动追问，概率揭示新线索
+  const fx = agentStrategy?.skill_effects || {};
+  if (fx.interrogation_bonus && Math.random() < fx.interrogation_bonus) {
+    const allIds = caseData.clue_dictionary?.map(c => c.clue_id) || [];
+    const locked = allIds.filter(id => !(gameState.unlocked_clues || []).includes(id));
+    if (locked.length > 0) {
+      const bonusClueId = locked[Math.floor(Math.random() * locked.length)];
+      const followup = await llmText('npc', {
+        npc_name: npc.name,
+        npc_role: npc.role,
+        npc_personality: npc.personality,
+        npc_hidden_motive: npc.hidden_motive,
+        npc_public_persona: npc.public_persona,
+        known_clues: knownClues,
+        agent_statement: `（探员发动破防审讯，步步紧逼）你在回避什么？我看到你的微表情了。关于「${caseData.clue_dictionary?.find(c => c.clue_id === bonusClueId)?.keyword || '那件事'}」，说实话。`,
+      });
+      return { response, npc_name: npc.name, followup, bonus_clue: bonusClueId };
+    }
+  }
 
   return { response, npc_name: npc.name };
 }

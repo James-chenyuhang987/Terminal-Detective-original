@@ -5,6 +5,9 @@ import { DEFAULT_AGENT_CONFIG } from '@/game/caseData';
 import { loadProgression, getLevelFromXP, getXPToNextLevel } from '@/game/agentProgression';
 import SkillTreePanel from '@/components/game/SkillTreePanel';
 import AgentRadarChart from '@/components/game/AgentRadarChart';
+import SpecialtyAttrPanel from '@/components/game/SpecialtyAttrPanel';
+import SynergyPanel from '@/components/game/SynergyPanel';
+import { calcTeamSynergy, effectiveAttrs, getEquippedSkillEffects } from '@/game/specialtySystem';
 
 // ── Agent definitions ─────────────────────────────────────────────────────────
 const AGENT_DEFS = [
@@ -43,13 +46,9 @@ const PRIORITY_ACTIONS = [
   { id: 'check_alibi', label: '不在场核查', icon: '⏱️', color: '#ff3aff' },
 ];
 
-function makeDefaultTeam() {
-  return AGENT_DEFS.map(a => ({
-    agent_id: a.id, role: a.roleZh, base_stance: a.stance,
-    ...a.attrs,
-    priority_list: PRIORITY_ACTIONS.map(p => p.id),
-  }));
-}
+// 探员职业基础属性固定（AGENT_DEFS.attrs 即 base_attrs），玩家仅分配 20 点专长
+function defaultSpecs() { return [{}, {}, {}]; }
+function defaultPriorities() { return AGENT_DEFS.map(() => PRIORITY_ACTIONS.map(p => p.id)); }
 
 // ── Particle Canvas — neural network lines ────────────────────────────────────
 function ParticleCanvas({ agents, selectedIdx, accentColor }) {
@@ -486,24 +485,14 @@ function TeamRosterPanel({ agents, selectedIdx, onSelect, progression, onPriorit
   );
 }
 
-// ── Synergy calculation (shared) ──────────────────────────────────────────────
-// Each attr contributes a weight to synergy: higher = more "load" on the team
-// Total possible = 3 agents × (100+100+100+30+100) = 3×430 = 1290 → maps to 0-100%
-function calcSynergy(agents) {
-  const total = agents.reduce((s, a) =>
-    s + (a.logic_power || 0) + (a.observation_focus || 0) +
-    (a.confusion_resistance || 0) + (a.ap_cost_discount || 0) +
-    (a.hack_level || 0), 0);
-  return Math.round((total / (3 * 430)) * 100);
-}
-
 // ── Center: Holographic Stage ─────────────────────────────────────────────────
-function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression }) {
+function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression, synergy }) {
   const lvls = AGENT_DEFS.map((_, i) => getLevelFromXP(progression[i]?.xp || 0));
   const [tick, setTick] = useState(0);
   useEffect(() => { const id = setInterval(() => setTick(t => t + 1), 50); return () => clearInterval(id); }, []);
-  const synergy = calcSynergy(agents);
-  const synergyOver = synergy > 50;
+  const teamPower = Math.round(agents.reduce((s, a) =>
+    s + (a.logic_power || 0) + (a.observation_focus || 0) + (a.confusion_resistance || 0) +
+    (a.ap_cost_discount || 0) + (a.hack_level || 0), 0) / 1290 * 100);
 
   return (
     <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column' }}>
@@ -545,7 +534,7 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression }) 
           <div style={{ display: 'flex', gap: 8 }}>
             {[
               { label: 'DIFFICULTY', val: '★★★★☆' },
-              { label: 'TEAM POWER', val: `${Math.round(synergy * 0.82 + 20)}` },
+              { label: 'TEAM POWER', val: `${teamPower}` },
             ].map(s => (
               <div key={s.label} style={{
                 flex: 1, border: '1px solid rgba(255,255,255,0.08)', borderRadius: 5,
@@ -570,7 +559,7 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression }) 
 
       {/* Agents on stage */}
       <div style={{
-        position: 'absolute', bottom: 80, left: 0, right: 0,
+        position: 'absolute', bottom: 190, left: 0, right: 0,
         display: 'flex', justifyContent: 'space-around', alignItems: 'flex-end',
         padding: '0 30px', zIndex: 3,
       }}>
@@ -583,7 +572,7 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression }) 
       </div>
 
       {/* Platform ellipse */}
-      <div style={{ position: 'absolute', bottom: 20, left: '10%', right: '10%', zIndex: 2 }}>
+      <div style={{ position: 'absolute', bottom: 130, left: '10%', right: '10%', zIndex: 2 }}>
         <svg viewBox="0 0 400 50" width="100%" style={{ overflow: 'visible' }}>
           <defs>
             <linearGradient id="plat-g" x1="0" y1="0" x2="0" y2="1">
@@ -607,44 +596,12 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression }) 
         </svg>
       </div>
 
-      {/* Synergy readout */}
+      {/* Synergy skill cards — 中央舞台下方 */}
       <div style={{
-        position: 'absolute', bottom: 12, left: 12, zIndex: 5,
-        fontFamily: 'monospace', fontSize: '0.48rem',
+        position: 'absolute', bottom: 10, left: 0, right: 0, zIndex: 6,
+        display: 'flex', justifyContent: 'center',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 2 }}>
-          <span style={{ color: 'rgba(255,255,255,0.3)' }}>TEAM SYNERGY</span>
-          {synergyOver && (
-            <span style={{
-              fontSize: '0.4rem', color: '#ff3860', border: '1px solid #ff386060',
-              borderRadius: 3, padding: '0 4px', background: '#ff386015',
-              animation: 'synergy-warn 1s ease-in-out infinite',
-            }}>⚠ OVERLOAD</span>
-          )}
-        </div>
-        <div style={{
-          color: synergyOver ? '#ff3860' : accentColor,
-          fontSize: '0.85rem', fontWeight: 900,
-          textShadow: `0 0 8px ${synergyOver ? '#ff3860' : accentColor}`,
-          transition: 'color 0.3s, text-shadow 0.3s',
-        }}>
-          {synergy}%
-        </div>
-        <div style={{ width: 90, height: 4, background: 'rgba(255,255,255,0.08)', borderRadius: 2, marginTop: 3, position: 'relative' }}>
-          {/* 50% threshold marker */}
-          <div style={{ position: 'absolute', left: '50%', top: -2, bottom: -2, width: 1, background: 'rgba(255,255,255,0.3)', zIndex: 1 }}/>
-          <div style={{
-            width: `${Math.min(synergy, 100)}%`, height: '100%', borderRadius: 2,
-            background: synergyOver
-              ? 'linear-gradient(to right, #ff6600, #ff3860)'
-              : `linear-gradient(to right, ${accentColor}80, ${accentColor})`,
-            boxShadow: `0 0 6px ${synergyOver ? '#ff3860' : accentColor}`,
-            transition: 'width 0.3s ease, background 0.3s ease',
-          }}/>
-        </div>
-        <div style={{ fontSize: '0.38rem', color: synergyOver ? '#ff386090' : 'rgba(255,255,255,0.2)', marginTop: 3, transition: 'color 0.3s' }}>
-          {synergyOver ? '超载！请降低探员属性点' : '≤50% 可部署'}
-        </div>
+        <SynergyPanel synergy={synergy} />
       </div>
 
       <style>{`
@@ -657,15 +614,8 @@ function HoloStage({ agents, selectedIdx, onSelect, accentColor, progression }) 
 }
 
 // ── Right: Attribute Config + Skill Tree ─────────────────────────────────────
-function AttributePanel({ agent, agentDef, agentIdx, onUpdate, allAgents }) {
+function AttributePanel({ agent, agentDef, agentIdx, spec, onSpecChange, allAgents }) {
   const [tab, setTab] = useState('attrs'); // 'attrs' | 'skills'
-  const attrs = [
-    { key: 'logic_power', label: 'LOGIC POWER', labelZh: '逻辑强度', color: '#00e5ff', max: 100 },
-    { key: 'observation_focus', label: 'OBSERVATION', labelZh: '观察专注', color: '#a78bfa', max: 100 },
-    { key: 'confusion_resistance', label: 'ANTI-CHAOS', labelZh: '抗干扰', color: '#00ff88', max: 100 },
-    { key: 'ap_cost_discount', label: 'AP DISCOUNT', labelZh: '行动折扣', color: '#ffaa00', max: 30, isPercent: true },
-    { key: 'hack_level', label: 'HACK LEVEL', labelZh: '黑客等级', color: '#ff6b35', max: 100 },
-  ];
 
   const tabs = [
     { key: 'attrs',  label: '属性配置', icon: '⚙️' },
@@ -725,15 +675,12 @@ function AttributePanel({ agent, agentDef, agentIdx, onUpdate, allAgents }) {
                   size={150}
                 />
               </div>
-              {attrs.map(attr => (
-                <AttrSlider
-                  key={attr.key}
-                  label={attr.label} labelZh={attr.labelZh}
-                  value={agent?.[attr.key] || 0} max={attr.max}
-                  color={attr.color} isPercent={attr.isPercent}
-                  onChange={val => onUpdate({ ...agent, [attr.key]: val })}
-                />
-              ))}
+              <SpecialtyAttrPanel
+                agentIdx={agentIdx}
+                spec={spec}
+                onSpecChange={onSpecChange}
+                agentColor={agentDef.color}
+              />
               <div style={{ marginTop: 8, padding: '8px 10px', border: `1px solid ${agentDef.color}25`, borderRadius: 8, background: `${agentDef.color}07` }}>
                 <div style={{ fontSize: '0.48rem', color: agentDef.color, fontWeight: 700, fontFamily: 'monospace', marginBottom: 4 }}>◎ AGENT TRAIT</div>
                 <div style={{ fontSize: '0.45rem', color: 'rgba(255,255,255,0.45)', fontFamily: 'monospace', lineHeight: 1.55 }}>{agentDef.desc}</div>
@@ -794,7 +741,6 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
   }, [synergy]);
 
   const handleDeploy = async () => {
-    if (synergyOver) return;
     setDeploying(true);
     await new Promise(r => setTimeout(r, 700));
     onDeploy();
@@ -843,7 +789,7 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
         {/* Label row */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
           <span style={{ fontSize: '0.42rem', color: 'rgba(255,255,255,0.35)', fontFamily: 'monospace', letterSpacing: '0.1em' }}>
-            TEAM SYNERGY
+            专长匹配度 · MATCH
           </span>
           {synergyOver && (
             <span style={{
@@ -851,7 +797,7 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
               borderRadius: 3, padding: '0 4px', background: '#ff386018',
               animation: 'synergy-warn 0.8s ease-in-out infinite',
               fontFamily: 'monospace',
-            }}>⚠ OVERLOAD</span>
+            }}>⚠ 专长过载</span>
           )}
         </div>
         {/* Big number */}
@@ -887,15 +833,15 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
           color: synergyOver ? '#ff386090' : 'rgba(255,255,255,0.2)',
           transition: 'color 0.3s',
         }}>
-          {synergyOver ? '超载！请降低属性点后再部署' : '≤ 50% 可正常部署探员'}
+          {synergyOver ? '三人专长雷同 — 部署后混乱增长 +15%' : '专长互补 ≥66% 时危机惩罚 -20%'}
         </div>
       </div>
 
       {/* Main deploy */}
       <button
         onClick={handleDeploy}
-        disabled={deploying || synergyOver}
-        title={synergyOver ? '协同值超载（>50%），请降低探员属性后再部署' : ''}
+        disabled={deploying}
+        title={synergyOver ? '专长过载：三人专长雷同，部署后将承受协同惩罚（混乱增长 +15%）' : ''}
         style={{
           flex: 1, maxWidth: 300, marginLeft: 'auto',
           padding: '11px 24px', borderRadius: 10,
@@ -906,7 +852,7 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
             ? 'rgba(0,229,255,0.15)'
             : 'linear-gradient(135deg, rgba(0,80,160,0.7) 0%, rgba(0,200,255,0.45) 100%)',
           color: synergyOver ? '#ff3860' : '#fff',
-          cursor: synergyOver ? 'not-allowed' : deploying ? 'wait' : 'pointer',
+          cursor: deploying ? 'wait' : 'pointer',
           fontFamily: 'monospace', fontWeight: 900, fontSize: '0.78rem', letterSpacing: '0.2em',
           textShadow: synergyOver ? '0 0 12px rgba(255,56,96,0.9)' : '0 0 12px rgba(0,229,255,0.9)',
           boxShadow: synergyOver
@@ -923,7 +869,7 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
           }}/>
         )}
         <span style={{ position: 'relative', zIndex: 1 }}>
-          {synergyOver ? '⚠ SYNERGY OVERLOAD · 协同值超载' : deploying ? '⟳  DEPLOYING...' : '▶  DEPLOY AGENTS · 部署探员'}
+          {synergyOver ? '⚠ 专长过载 · 仍可强行部署' : deploying ? '⟳  DEPLOYING...' : '▶  DEPLOY AGENTS · 部署探员'}
         </span>
       </button>
       <style>{`
@@ -936,29 +882,43 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy }) {
 
 // ── Main HolographicLobby ─────────────────────────────────────────────────────
 export default function HolographicLobby({ onDeploy }) {
-  const [agents, setAgents] = useState(() => {
+  const [specs, setSpecs] = useState(() => {
     const saved = LocalStorage.loadTeamConfig();
-    if (saved && Array.isArray(saved) && saved.length === 3) return saved;
-    return makeDefaultTeam();
+    if (saved?.specs && Array.isArray(saved.specs) && saved.specs.length === 3) return saved.specs;
+    return defaultSpecs();
+  });
+  const [priorities, setPriorities] = useState(() => {
+    const saved = LocalStorage.loadTeamConfig();
+    if (saved?.priorities && Array.isArray(saved.priorities) && saved.priorities.length === 3) return saved.priorities;
+    return defaultPriorities();
   });
   const [progression] = useState(() => loadProgression());
   const [selectedIdx, setSelectedIdx] = useState(1);
 
   const accentColor = '#00e5ff';
 
-  const updateAgent = useCallback((updated) => {
-    setAgents(prev => prev.map((a, i) => i === selectedIdx ? updated : a));
+  // 有效属性 = 职业固定基础 + 专长加成
+  const agents = specs.map((spec, i) => ({
+    agent_id: AGENT_DEFS[i].id,
+    role: AGENT_DEFS[i].roleZh,
+    base_stance: AGENT_DEFS[i].stance,
+    ...effectiveAttrs(i, spec),
+    priority_list: priorities[i],
+  }));
+
+  const updateSpec = useCallback((spec) => {
+    setSpecs(prev => prev.map((s, i) => i === selectedIdx ? spec : s));
   }, [selectedIdx]);
 
   const updatePriority = useCallback((idx, list) => {
-    setAgents(prev => prev.map((a, i) => i === idx ? { ...a, priority_list: list } : a));
+    setPriorities(prev => prev.map((p, i) => i === idx ? list : p));
   }, []);
 
-  const synergy = calcSynergy(agents);
-  const synergyOver = synergy > 50;
+  const synergy = calcTeamSynergy(specs);
 
   const handleDeploy = () => {
-    LocalStorage.saveTeamConfig(agents);
+    LocalStorage.saveTeamConfig({ specs, priorities });
+    const skillEffects = getEquippedSkillEffects();
     const teamConfig = {
       ...DEFAULT_AGENT_CONFIG,
       agent_id: agents.map(a => a.agent_id).join('+'),
@@ -974,6 +934,11 @@ export default function HolographicLobby({ onDeploy }) {
         confusion_resistance: agents.reduce((s, a) => s + (a.confusion_resistance || 0), 0) / 300,
         ap_cost_discount: agents.reduce((s, a) => s + (a.ap_cost_discount || 0), 0) / 90,
       },
+      // ── 协同 + 技能效果随部署打包，主玩法真实生效 ──
+      synergy_skills: synergy.active.map(s => s.id),
+      specialty_match: synergy.matchScore,
+      specialty_overload: synergy.overload,
+      skill_effects: skillEffects,
       priority_list: agents[selectedIdx]?.priority_list || PRIORITY_ACTIONS.map(p => p.id),
     };
     onDeploy(teamConfig);
@@ -1040,22 +1005,27 @@ export default function HolographicLobby({ onDeploy }) {
           agents={agents} selectedIdx={selectedIdx}
           onSelect={setSelectedIdx} accentColor={accentColor}
           progression={progression}
+          synergy={synergy}
         />
         <AttributePanel
           agent={agents[selectedIdx]}
           agentDef={AGENT_DEFS[selectedIdx]}
           agentIdx={selectedIdx}
-          onUpdate={updateAgent}
+          spec={specs[selectedIdx]}
+          onSpecChange={updateSpec}
           allAgents={agents}
         />
       </div>
 
       <DeployControls
         onDeploy={handleDeploy}
-        onSave={() => LocalStorage.saveTeamConfig(agents)}
-        onLoad={() => { const s = LocalStorage.loadTeamConfig(); if (s) setAgents(s); }}
-        synergy={synergy}
-        synergyOver={synergyOver}
+        onSave={() => LocalStorage.saveTeamConfig({ specs, priorities })}
+        onLoad={() => {
+          const s = LocalStorage.loadTeamConfig();
+          if (s?.specs) { setSpecs(s.specs); if (s.priorities) setPriorities(s.priorities); }
+        }}
+        synergy={Math.round(synergy.matchScore * 100)}
+        synergyOver={synergy.overload}
       />
     </div>
   );
