@@ -159,7 +159,7 @@ Clue B: ${str(p.clue_b_keyword, 200)} — ${str(p.clue_b_desc, 600)}
 
 ${p.synergy_active ? 'The team has the "Cross Validation" synergy skill active: be MORE LENIENT — accept the link if there is any plausible logical connection.' : 'Be strict: only accept the link if the two clues genuinely reinforce or explain each other within the case truth.'}
 
-Judge whether linking these two clues is a valid deduction. If valid, write a dramatic 1-2 sentence narrative revelation (in Chinese) of what this connection uncovers about the case — a real insight grounded in the case truth, without spoiling the full solution. If invalid, set reveal to a short Chinese sentence explaining why the logic does not hold.
+Judge whether linking these two clues is a valid deduction. If valid, write a dramatic 1-2 sentence narrative revelation of what this connection uncovers about the case — a real insight grounded in the case truth, without spoiling the full solution. If invalid, set reveal to a short sentence explaining why the logic does not hold.
 
 Return JSON only.`,
         schema: {
@@ -196,8 +196,17 @@ export default async function (req) {
       return Response.json({ error: `Unknown task: ${task}` }, { status: 400 });
     }
 
+    // 语言指令：界面语言决定所有叙事 / 对话 / 评价文本的输出语言
+    const lang = payload.lang === 'en' ? 'en' : 'zh';
+    const langDirective =
+      task === 'action'
+        ? ''
+        : lang === 'en'
+        ? '\n\nIMPORTANT: Write ALL of your output in English.'
+        : '\n\nIMPORTANT: 请用简体中文输出你的全部文本内容（包括叙述、对白、评价与理由）。';
+
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: built.prompt,
+      prompt: built.prompt + langDirective,
       ...(built.schema ? { response_json_schema: built.schema } : {}),
     });
 

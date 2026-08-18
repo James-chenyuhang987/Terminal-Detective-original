@@ -6,16 +6,20 @@
 
 import { base44 } from '@/api/base44Client';
 
+// 当前界面语言 — 决定 LLM 输出语言（由界面在语言切换时设置）
+let currentLang = 'zh';
+export function setLLMLang(lang) { currentLang = lang === 'en' ? 'en' : 'zh'; }
+
 // Calls a named reasoning task on the backend. Returns plain text.
 async function llmText(task, payload) {
-  const res = await base44.functions.invoke('detectiveLLM', { task, payload });
+  const res = await base44.functions.invoke('detectiveLLM', { task, payload: { ...payload, lang: currentLang } });
   if (res.data?.error) throw new Error(res.data.error);
   return res.data?.text || '';
 }
 
 // Calls a named reasoning task that returns structured JSON.
 async function llmJson(task, payload) {
-  const res = await base44.functions.invoke('detectiveLLM', { task, payload });
+  const res = await base44.functions.invoke('detectiveLLM', { task, payload: { ...payload, lang: currentLang } });
   if (res.data?.error) throw new Error(res.data.error);
   return res.data?.data || null;
 }
@@ -118,7 +122,7 @@ export async function linkCheck({ clueA, clueB, caseData, synergyActive }) {
     synergy_active: !!synergyActive,
   });
   if (!result || typeof result.is_valid !== 'boolean') {
-    return { is_valid: false, reveal: '推理验证失败，请重试。' };
+    return { is_valid: false, reveal: currentLang === 'en' ? 'Deduction check failed, please retry.' : '推理验证失败，请重试。' };
   }
   return result;
 }

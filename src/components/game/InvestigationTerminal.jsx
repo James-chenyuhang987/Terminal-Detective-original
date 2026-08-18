@@ -3,7 +3,7 @@ import { ReAct_Enum, Legal_Actions_List, Phase_Color_Map, Case_Data_Lvl_01 } fro
 import { useLang } from '@/lib/lang.jsx';
 import MiniMap from '@/components/game/MiniMap';
 import { createInitialGameState, generateObservation, applySettlementResult, LocalStorage, pushCheckpoint, popCheckpoint, checkConflictClues } from '@/game/gameState';
-import { streamThinkSSE, getAction, settleAction, getNPCDialogue, judgeReport, branchCheck, parseActionTag, linkCheck } from '@/game/llmClient';
+import { streamThinkSSE, getAction, settleAction, getNPCDialogue, judgeReport, branchCheck, parseActionTag, linkCheck, setLLMLang } from '@/game/llmClient';
 import { nextCrisisIn, rollCrisis, applyCrisisChoice } from '@/game/crisisEvents';
 import DecisionPanel from '@/components/game/DecisionPanel';
 import CrisisAlert from '@/components/game/CrisisAlert';
@@ -44,6 +44,9 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
     }
     return c;
   };
+  // AI 叙事输出语言跟随界面语言
+  useEffect(() => { setLLMLang(lang); }, [lang]);
+
   const [gameState, setGameState] = useState(() => createInitialGameState(caseDataResolved));
   const caseData = locCase(caseDataResolved);
   const [reactState, setReactState] = useState(ReAct_Enum.IDLE);
@@ -146,7 +149,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
     if (isProcessing) return;
     const gs = gameStateRef.current;
     if (gs.action_points_left <= 0) {
-      addLine('\n⚠ CRITICAL: Action Points depleted. File your report now.', 'error');
+      addLine(`\n${t.apDepleted}`, 'error');
       return;
     }
 
@@ -213,25 +216,25 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       if (isKeyNode) {
         const recommended = actionTag && Legal_Actions_List.includes(actionTag) ? actionTag : 'search_area';
         const reasons = [];
-        if (gs.confusion_score > 40) reasons.push('混乱值超过 40');
-        if (gs.unlocked_clues.length > 4) reasons.push('已解锁线索超过 4 条');
-        if (gs.action_points_left < 5) reasons.push('剩余 AP 不足 5');
+        if (gs.confusion_score > 40) reasons.push(t.reasonConfusion);
+        if (gs.unlocked_clues.length > 4) reasons.push(t.reasonClues);
+        if (gs.action_points_left < 5) reasons.push(t.reasonAP);
         const aggressive = recommended !== 'present_evidence' ? 'present_evidence' : 'interrogate_suspect';
         const risky = recommended !== 'hack_terminal' ? 'hack_terminal' : 'bribe_informant';
-        addLine('\n⏸ 关键决策节点 — AI 自动执行已挂起，等待架构师指令', 'warning');
+        addLine(`\n${t.keyDecisionNode}`, 'warning');
         setPlayerDecisionPending({
           recommended,
-          reason: reasons.join('、'),
+          reason: reasons.join(lang === 'zh' ? '、' : ', '),
           options: [
-            { tag: recommended, risk: '稳健', riskColor: '#00ff88', desc: 'AI 综合当前线索链得出的最优推进方案' },
-            { tag: aggressive, risk: '激进', riskColor: '#ffaa00', desc: '主动出击施压，可能快速突破，也可能推高混乱值' },
-            { tag: risky, risk: '高风险', riskColor: '#ff3860', desc: '高收益高风险，失败可能触发对抗事件' },
+            { tag: recommended, risk: t.riskSteady, riskColor: '#00ff88', desc: t.riskSteadyDesc },
+            { tag: aggressive, risk: t.riskAggressive, riskColor: '#ffaa00', desc: t.riskAggressiveDesc },
+            { tag: risky, risk: t.riskHigh, riskColor: '#ff3860', desc: t.riskHighDesc },
           ],
         });
         actionTag = await new Promise(resolve => { decisionResolveRef.current = resolve; });
         setPlayerDecisionPending(null);
         decisionResolveRef.current = null;
-        addLine(`\n🎯 架构师指令确认：[${String(actionTag).toUpperCase()}]`, 'action');
+        addLine(`\n${t.architectConfirm}[${String(actionTag).toUpperCase()}]`, 'action');
       }
 
       const isLegal = actionTag && Legal_Actions_List.includes(actionTag);
@@ -242,7 +245,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       }
 
       // ── Settlement ────────────────────────────────────────────────────
-      addLine('⏳ Resolving action...', 'system');
+      addLine(t.resolvingAction, 'system');
       const settlement = await settleAction({
         actionName: actionTag || 'search_area',
         gameState: gs,
@@ -350,7 +353,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
 
       // Show narration
       if (settlement.is_trap) {
-        addLine(`\n🎭 [ADVERSARIAL EVENT] ${settlement.trap_narration || settlement.action_narration}`, 'trap');
+        addLine(`\n${t.adversarialEvent} ${settlement.trap_narration || settlement.action_narration}`, 'trap');
       } else {
         addLine(`\n📋 ${settlement.action_narration}`, 'narration');
       }
@@ -360,7 +363,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         newClues.forEach(clueId => {
           const clue = caseData.clue_dictionary.find(c => c.clue_id === clueId);
           if (clue) {
-            addLine(`\n🔍 NEW EVIDENCE SECURED: ${clue.visual_icon} ${clue.keyword}`, 'success');
+            addLine(`\n${t.newEvidenceFound}${clue.visual_icon} ${clue.keyword}`, 'success');
             addLine(`   └─ ${clue.description}`, 'clue-desc');
             // Trigger multi-agent convergence FX
             triggerSynergy('clue_converge', clue);
@@ -386,7 +389,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
     } catch (err) {
       stopStressTimer();
       if (!ctrl.signal.aborted) {
-        addLine(`\n❌ SYSTEM ERROR: ${err.message}`, 'error');
+        addLine(`\n${t.systemError}${err.message}`, 'error');
       }
       setReactState(ReAct_Enum.IDLE);
     } finally {
@@ -408,7 +411,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
 
   const handleNPCTalk = async (npc) => {
     setSelectedNPC(npc);
-    setNpcDialogue([{ role: 'system', text: `— ${npc.name} enters the room —\n"${npc.initial_statement}"` }]);
+    setNpcDialogue([{ role: 'system', text: `— ${npc.name} ${t.npcEnters} —\n"${npc.initial_statement}"` }]);
   };
 
   const handleNPCSend = async (msg) => {
@@ -486,15 +489,15 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
           keywordB: clueB.keyword, iconB: clueB.visual_icon,
           synergy: synergyActive,
         });
-        addLine(`\n⚡ 推理突破！${clueA.visual_icon} ${clueA.keyword} ⟺ ${clueB.visual_icon} ${clueB.keyword}`, 'success');
+        addLine(`\n${t.insightBreak}${clueA.visual_icon} ${clueA.keyword} ⟺ ${clueB.visual_icon} ${clueB.keyword}`, 'success');
         addLine(`   └─ ${result.reveal}`, 'narration');
       } else {
-        addLine(`\n✕ 逻辑不成立：${clueA.keyword} ⟷ ${clueB.keyword}（混乱值 +1）`, 'error');
+        addLine(`\n${t.logicInvalid}${clueA.keyword} ⟷ ${clueB.keyword}${t.confusionPlus1}`, 'error');
         addLine(`   └─ ${result.reveal}`, 'clue-desc');
         setGameState(prev => ({ ...prev, confusion_score: Math.min(100, prev.confusion_score + 1) }));
       }
     } catch (err) {
-      addLine(`\n❌ 推理验证失败：${err.message}`, 'error');
+      addLine(`\n${t.linkFailed}${err.message}`, 'error');
     } finally {
       setIsLinkChecking(false);
     }
@@ -510,8 +513,8 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       if (branch?.is_absurd && branch?.branch_id) {
         const branchData = caseData.branches?.[branch.branch_id];
         if (branchData) {
-          addLine(`\n🎭 NARRATIVE COLLAPSE: ${branchData.text}`, 'trap');
-          addLine(`\n💀 AP penalty: -${branchData.impact?.ap_loss || 30}`, 'error');
+          addLine(`\n${t.narrativeCollapse}${branchData.text}`, 'trap');
+          addLine(`\n${t.apPenalty}-${branchData.impact?.ap_loss || 30}`, 'error');
           setGameState(prev => ({
             ...prev,
             action_points_left: Math.max(0, prev.action_points_left - (branchData.impact?.ap_loss || 30)),
@@ -528,8 +531,8 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       const result = await judgeReport({ playerReport: reportText, caseData });
       setJudgeResult(result);
       if (result.is_passed) {
-        addLine('\n🎉 CASE SOLVED — ARCHITECT VICTORIOUS!', 'success');
-        addLine(`\n📋 Judge verdict [${result.score}]: ${result.critique}`, 'success');
+        addLine(`\n${t.caseSolved}`, 'success');
+        addLine(`\n${t.judgeVerdict} [${result.score}]: ${result.critique}`, 'success');
         setFinalJudgeResult(result);
         setTimeout(() => setShowGameOver(true), 1800);
       } else {
@@ -540,8 +543,8 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
           reputation: Math.max(0, prev.reputation - 20),
           confusion_score: Math.min(100, prev.confusion_score + 10),
         }));
-        addLine(`\n⛔ REPORT REJECTED [${result.score}]. AP -${apLoss}. Reputation -20.`, 'error');
-        addLine(`\n📋 Judge: ${result.critique}`, 'warning');
+        addLine(`\n${t.reportRejected} [${result.score}]. AP -${apLoss}. Reputation -20.`, 'error');
+        addLine(`\n${t.judgeLabel}${result.critique}`, 'warning');
       }
     } finally {
       setIsProcessing(false);
@@ -579,7 +582,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         <BSoD agentId={agentStrategy?.agent_id || 'AXIOM'} onDismiss={() => {
           setShowBSoD(false);
           setGameState(prev => ({ ...prev, confusion_score: 0, action_points_left: Math.max(0, prev.action_points_left - 5) }));
-          addLine('\n🔄 AGENT REBOOTED. Confusion reset. AP penalty applied.', 'system');
+          addLine(`\n${t.agentRebooted}`, 'system');
         }} />
       )}
 
@@ -944,6 +947,7 @@ function NPCDialogBox({ npc, dialogue, onSend, onClose, isProcessing, accentColo
 }
 
 function JudgeResult({ result }) {
+  const { t } = useLang();
   const scoreColors = { S: '#00ff88', A: '#00ffff', B: '#ffaa00', C: '#ff6600', D: '#ff3860' };
   const color = scoreColors[result.score] || '#ffffff';
   return (
@@ -951,7 +955,7 @@ function JudgeResult({ result }) {
       <div className="flex items-center gap-3 mb-2">
         <div className="text-3xl font-bold" style={{ color, textShadow: `0 0 20px ${color}` }}>{result.score}</div>
         <div className="text-xs" style={{ color }}>
-          {result.is_passed ? '✓ CASE CLOSED' : '✗ REPORT REJECTED'}
+          {result.is_passed ? t.caseClosedTag : t.reportRejectedTag}
         </div>
       </div>
       <div className="text-xs" style={{ color: `${color}cc` }}>{result.critique}</div>
