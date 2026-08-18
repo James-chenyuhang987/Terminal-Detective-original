@@ -21,6 +21,9 @@ import AgentSynergyFX from '@/components/game/AgentSynergyFX';
 import DecisionLog from '@/components/game/DecisionLog';
 import CaseFlowMap from '@/components/game/CaseFlowMap';
 import GameOverScreen from '@/components/game/GameOverScreen';
+import OnboardingGuide from '@/components/game/OnboardingGuide';
+
+const ONBOARD_KEY = 'td_onboarding_seen_v1';
 
 const PHASE_COLORS = Phase_Color_Map;
 
@@ -73,6 +76,9 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
   const [abortCtrl, setAbortCtrl] = useState(null);
   const [synergyEvent, setSynergyEvent] = useState(null);
   const [showGameOver, setShowGameOver] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(() => {
+    try { return !localStorage.getItem(ONBOARD_KEY); } catch { return true; }
+  });
   const [finalJudgeResult, setFinalJudgeResult] = useState(null);
   // ── 关键决策 / 危机事件 / 推理连线 ──
   const [decisionCards, setDecisionCards] = useState(null);
@@ -749,6 +755,16 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         }} />
       )}
 
+      {showOnboarding && (
+        <OnboardingGuide
+          accentColor={accentColor}
+          onClose={() => {
+            setShowOnboarding(false);
+            try { localStorage.setItem(ONBOARD_KEY, '1'); } catch { /* ignore */ }
+          }}
+        />
+      )}
+
       {/* 关键决策 · 行动策略卡 */}
       {decisionCards && (
         <DecisionCards
@@ -813,6 +829,12 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
           ))}
         </div>
         <div className="flex gap-2">
+          <button onClick={() => setShowOnboarding(true)}
+            title={lang === 'zh' ? '新手指引' : 'Field Briefing'}
+            className="text-xs px-3 py-1 rounded border transition-all"
+            style={{ borderColor: `${accentColor}50`, color: accentColor, backgroundColor: 'transparent' }}>
+            ?
+          </button>
           <button onClick={() => { setShowLinkBoard(l => !l); setShowBoard(false); setShowDecisionLog(false); setShowFlowMap(false); }}
             className="text-xs px-3 py-1 rounded border transition-all"
             style={{ borderColor: '#00ffff50', color: '#00ffff', backgroundColor: showLinkBoard ? '#00ffff20' : 'transparent', position: 'relative' }}>
