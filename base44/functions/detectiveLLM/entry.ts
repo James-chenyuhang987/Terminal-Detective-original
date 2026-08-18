@@ -271,7 +271,7 @@ export default async function (req) {
   try {
     const base44 = createClientFromRequest(req);
     const body = await req.json();
-    const task = str(body?.task, 20);
+    const task = str(body?.task, 64);
     const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
 
     const built = buildTask(task, payload);
