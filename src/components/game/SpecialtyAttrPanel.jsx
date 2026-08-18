@@ -1,13 +1,14 @@
 import React from 'react';
 import {
   AGENT_SPECIALTIES, ATTR_META, SPECIALTY_BUDGET,
-  specUsed, specRemaining, effectiveAttrs, maxBonusFor,
+  specUsed, specRemaining, effectiveAttrs, maxBonusFor, ATTR_MAX,
 } from '@/game/specialtySystem';
 
 // 专长槽属性面板 — 基础属性只读 + 专长方向内分配 20 点
 function SpecAttrRow({ meta, base, bonus, isSpecialty, locked, maxBonus, onChange }) {
   const color = meta.color;
-  const effective = Math.min(base + bonus, meta.key === 'ap_cost_discount' ? 30 : 100);
+  const cap = ATTR_MAX[meta.key];
+  const effective = Math.min(base + bonus, cap);
   const canInc = isSpecialty && !locked && bonus < maxBonus;
   const canDec = isSpecialty && bonus > 0;
   const disabled = !isSpecialty || (locked && bonus === 0);
@@ -53,14 +54,14 @@ function SpecAttrRow({ meta, base, bonus, isSpecialty, locked, maxBonus, onChang
       <div style={{ position: 'relative', height: 7, borderRadius: 4, background: 'rgba(255,255,255,0.07)', overflow: 'hidden' }}>
         <div style={{
           position: 'absolute', top: 0, left: 0, height: '100%',
-          width: `${(base / (meta.isPercent ? 30 : 100)) * 100}%`,
+          width: `${(base / cap) * 100}%`,
           background: `linear-gradient(to right, ${color}40, ${color}80)`,
         }} />
         {isSpecialty && bonus > 0 && (
           <div style={{
             position: 'absolute', top: 0, height: '100%',
-            left: `${(base / (meta.isPercent ? 30 : 100)) * 100}%`,
-            width: `${(bonus / (meta.isPercent ? 30 : 100)) * 100}%`,
+            left: `${(base / cap) * 100}%`,
+            width: `${(bonus / cap) * 100}%`,
             background: 'linear-gradient(to right, #00ff8880, #00ff88)',
             boxShadow: '0 0 8px #00ff8880',
           }} />
