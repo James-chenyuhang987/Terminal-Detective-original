@@ -7,6 +7,7 @@ import SkillTreePanel from '@/components/game/SkillTreePanel';
 import AgentRadarChart from '@/components/game/AgentRadarChart';
 import SpecialtyAttrPanel from '@/components/game/SpecialtyAttrPanel';
 import SynergyPanel from '@/components/game/SynergyPanel';
+import SynergyUnlockFX from '@/components/game/SynergyUnlockFX';
 import { calcTeamSynergy, effectiveAttrs, getEquippedSkillEffects } from '@/game/specialtySystem';
 
 // ── Agent definitions ─────────────────────────────────────────────────────────
@@ -916,6 +917,16 @@ export default function HolographicLobby({ onDeploy }) {
 
   const synergy = calcTeamSynergy(specs);
 
+  // ── 协同技能解锁：检测新激活的技能并播放全屏特效 ──
+  const [unlockQueue, setUnlockQueue] = useState([]);
+  const prevActiveRef = useRef([]);
+  useEffect(() => {
+    const ids = synergy.active.map(s => s.id);
+    const fresh = synergy.active.filter(s => !prevActiveRef.current.includes(s.id));
+    prevActiveRef.current = ids;
+    if (fresh.length) setUnlockQueue(q => [...q, ...fresh]);
+  }, [synergy.active.map(s => s.id).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleDeploy = () => {
     LocalStorage.saveTeamConfig({ specs, priorities });
     const skillEffects = getEquippedSkillEffects();
@@ -968,6 +979,12 @@ export default function HolographicLobby({ onDeploy }) {
       ))}
 
       <StatusBar />
+
+      {/* 协同技能解锁特效 */}
+      <SynergyUnlockFX
+        skill={unlockQueue[0] || null}
+        onDone={() => setUnlockQueue(q => q.slice(1))}
+      />
 
       {/* Title */}
       <div style={{
