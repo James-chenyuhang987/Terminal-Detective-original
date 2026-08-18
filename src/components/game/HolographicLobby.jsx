@@ -679,6 +679,7 @@ function AttributePanel({ agent, agentDef, agentIdx, spec, onSpecChange, allAgen
         <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
           {tab === 'attrs' && (
             <>
+              <CaseMatchGauge agents={allAgents} />
               {/* Radar chart */}
               <div style={{
                 display: 'flex', justifyContent: 'center',
@@ -692,7 +693,6 @@ function AttributePanel({ agent, agentDef, agentIdx, spec, onSpecChange, allAgen
                   size={150}
                 />
               </div>
-              <CaseMatchGauge agents={allAgents} />
               <SpecialtyAttrPanel
                 agentIdx={agentIdx}
                 spec={spec}
