@@ -9,7 +9,6 @@ import LinkCinematic from '@/components/game/LinkCinematic';
 import InterrogationHints, { EmotionBadge } from '@/components/game/InterrogationHints';
 import { buildHints, getEmotion, shiftEmotion } from '@/game/npcEmotion';
 import { nextCrisisIn, rollCrisis, applyCrisisChoice } from '@/game/crisisEvents';
-import DecisionPanel from '@/components/game/DecisionPanel';
 import CrisisAlert from '@/components/game/CrisisAlert';
 import InsightFlashFX from '@/components/game/InsightFlashFX';
 import LinkBoard from '@/components/game/LinkBoard';
@@ -76,7 +75,6 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
   const [showGameOver, setShowGameOver] = useState(false);
   const [finalJudgeResult, setFinalJudgeResult] = useState(null);
   // ── 关键决策 / 危机事件 / 推理连线 ──
-  const [playerDecisionPending, setPlayerDecisionPending] = useState(null);
   const [decisionCards, setDecisionCards] = useState(null);
   const [cinematic, setCinematic] = useState(null);
   const [npcEmotionState, setNpcEmotionState] = useState({});
@@ -972,9 +970,10 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
               {caseData.npcs.map(npc => (
                 <button key={npc.npc_id} onClick={() => handleNPCTalk(npc)}
                   disabled={isProcessing}
-                  className="px-3 py-1 text-xs rounded border transition-all hover:opacity-80 disabled:opacity-30"
+                  className="px-3 py-1 text-xs rounded border transition-all hover:opacity-80 disabled:opacity-30 inline-flex items-center gap-2"
                   style={{ borderColor: `${accentColor}40`, color: `${accentColor}cc`, backgroundColor: `${accentColor}08` }}>
-                  {npc.avatar} {npc.name}
+                  <span>{npc.avatar} {npc.name}</span>
+                  <EmotionBadge level={getEmotion(npcEmotionState, npc.npc_id).level} />
                 </button>
               ))}
             </div>
