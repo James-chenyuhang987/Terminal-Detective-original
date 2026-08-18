@@ -3,7 +3,11 @@ import { ReAct_Enum, Legal_Actions_List, Phase_Color_Map, Case_Data_Lvl_01 } fro
 import { useLang } from '@/lib/lang.jsx';
 import MiniMap from '@/components/game/MiniMap';
 import { createInitialGameState, generateObservation, applySettlementResult, LocalStorage, pushCheckpoint, popCheckpoint, checkConflictClues } from '@/game/gameState';
-import { streamThinkSSE, getAction, settleAction, getNPCDialogue, judgeReport, branchCheck, parseActionTag, linkCheck, setLLMLang } from '@/game/llmClient';
+import { streamThinkSSE, getAction, settleAction, getNPCDialogue, judgeReport, branchCheck, parseActionTag, linkCheck, setLLMLang, generateDecisionCards, linkCinematic } from '@/game/llmClient';
+import DecisionCards from '@/components/game/DecisionCards';
+import LinkCinematic from '@/components/game/LinkCinematic';
+import InterrogationHints, { EmotionBadge } from '@/components/game/InterrogationHints';
+import { buildHints, getEmotion, shiftEmotion } from '@/game/npcEmotion';
 import { nextCrisisIn, rollCrisis, applyCrisisChoice } from '@/game/crisisEvents';
 import DecisionPanel from '@/components/game/DecisionPanel';
 import CrisisAlert from '@/components/game/CrisisAlert';
@@ -73,6 +77,11 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
   const [finalJudgeResult, setFinalJudgeResult] = useState(null);
   // ── 关键决策 / 危机事件 / 推理连线 ──
   const [playerDecisionPending, setPlayerDecisionPending] = useState(null);
+  const [decisionCards, setDecisionCards] = useState(null);
+  const [cinematic, setCinematic] = useState(null);
+  const [npcEmotionState, setNpcEmotionState] = useState({});
+  const [truthFragments, setTruthFragments] = useState(0);
+  const [redFlash, setRedFlash] = useState(0);
   const [crisis, setCrisis] = useState(null);
   const [insightEvent, setInsightEvent] = useState(null);
   const [showLinkBoard, setShowLinkBoard] = useState(false);
@@ -210,31 +219,42 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       if (ctrl.signal.aborted) { setIsProcessing(false); return; }
 
       let actionTag = parseActionTag(actionText);
+      let playerOverride = null;
+      let cardStyle = null;
+      let hiddenBranch = false;
 
       // ── 关键决策节点：挂起自动执行，玩家 30 秒内选择 ──────────────────
       const isKeyNode = gs.confusion_score > 40 || gs.unlocked_clues.length > 4 || gs.action_points_left < 5;
       if (isKeyNode) {
-        const recommended = actionTag && Legal_Actions_List.includes(actionTag) ? actionTag : 'search_area';
-        const reasons = [];
-        if (gs.confusion_score > 40) reasons.push(t.reasonConfusion);
-        if (gs.unlocked_clues.length > 4) reasons.push(t.reasonClues);
-        if (gs.action_points_left < 5) reasons.push(t.reasonAP);
-        const aggressive = recommended !== 'present_evidence' ? 'present_evidence' : 'interrogate_suspect';
-        const risky = recommended !== 'hack_terminal' ? 'hack_terminal' : 'bribe_informant';
+        const fallbackTag = actionTag && Legal_Actions_List.includes(actionTag) ? actionTag : 'search_area';
         addLine(`\n${t.keyDecisionNode}`, 'warning');
-        setPlayerDecisionPending({
-          recommended,
-          reason: reasons.join(lang === 'zh' ? '、' : ', '),
-          options: [
-            { tag: recommended, risk: t.riskSteady, riskColor: '#00ff88', desc: t.riskSteadyDesc },
-            { tag: aggressive, risk: t.riskAggressive, riskColor: '#ffaa00', desc: t.riskAggressiveDesc },
-            { tag: risky, risk: t.riskHigh, riskColor: '#ff3860', desc: t.riskHighDesc },
-          ],
-        });
-        actionTag = await new Promise(resolve => { decisionResolveRef.current = resolve; });
-        setPlayerDecisionPending(null);
+        const cards = await generateDecisionCards({ gameState: gs, caseData, thoughtProcess: fullThought })
+          || [
+            { style: 'steady', label: fallbackTag, risk_level: 'low', benefit_desc: t.riskSteadyDesc, risk_desc: '—', action_tag: fallbackTag },
+            { style: 'aggressive', label: 'present_evidence', risk_level: 'high', benefit_desc: t.riskAggressiveDesc, risk_desc: '—', action_tag: 'present_evidence' },
+            { style: 'deceptive', label: 'bribe_informant', risk_level: 'medium', benefit_desc: t.riskHighDesc, risk_desc: '—', action_tag: 'bribe_informant' },
+          ];
+        setDecisionCards(cards);
+        const choice = await new Promise(resolve => { decisionResolveRef.current = resolve; });
+        setDecisionCards(null);
         decisionResolveRef.current = null;
-        addLine(`\n${t.architectConfirm}[${String(actionTag).toUpperCase()}]`, 'action');
+
+        if (choice.freeform) {
+          addLine(`\n${lang === 'zh' ? '🎙 架构师自由指令：' : '🎙 ARCHITECT FREE ORDER: '}"${choice.freeform}"`, 'action');
+          const overrideText = await getAction({
+            thoughtProcess: `${fullThought}\n\n[ARCHITECT OVERRIDE ORDER — player_override=true] ${choice.freeform}`,
+            gameState: gs,
+          });
+          actionTag = parseActionTag(overrideText) || fallbackTag;
+          playerOverride = choice.freeform;
+        } else {
+          const card = choice.card;
+          actionTag = card.action_tag;
+          cardStyle = card.style;
+          // 高风险卡：概率触发隐藏分支线索
+          if (card.risk_level === 'high' && Math.random() < 0.35) hiddenBranch = true;
+          addLine(`\n${t.architectConfirm}[${String(actionTag).toUpperCase()}] · ${card.label}`, 'action');
+        }
       }
 
       const isLegal = actionTag && Legal_Actions_List.includes(actionTag);
@@ -247,7 +267,11 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       // ── Settlement ────────────────────────────────────────────────────
       addLine(t.resolvingAction, 'system');
       const settlement = await settleAction({
-        actionName: actionTag || 'search_area',
+        actionName: playerOverride
+          ? `${actionTag || 'search_area'} — architect custom order: "${playerOverride}"`
+          : cardStyle
+          ? `${actionTag} (${cardStyle} approach)`
+          : actionTag || 'search_area',
         gameState: gs,
         caseData,
         isIllegal: !isLegal
@@ -258,6 +282,20 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       const { newState, newClues } = applySettlementResult(gs, settlement, agentStrategy, caseData);
       newState.lastAction = actionTag;
       newState.last_action = actionTag;
+
+      // 高风险策略卡：撬开隐藏分支，额外保全一条线索
+      if (hiddenBranch) {
+        const locked = (caseData.clue_dictionary || [])
+          .map(c => c.clue_id)
+          .filter(id => !newState.unlocked_clues.includes(id));
+        if (locked.length) {
+          const bonus = locked[Math.floor(Math.random() * locked.length)];
+          newState.unlocked_clues = [...newState.unlocked_clues, bonus];
+          newState.unlocked_clues_set = new Set(newState.unlocked_clues);
+          newClues.push(bonus);
+          addLine(`\n${lang === 'zh' ? '🩸 高风险策略撬开了隐藏分支 — 一条本不该出现的证据浮出水面。' : '🩸 THE HIGH-RISK PLAY CRACKED A HIDDEN BRANCH — evidence surfaces that never should have.'}`, 'trap');
+        }
+      }
 
       // Conflict dictionary check — extra confusion for mutually exclusive clues
       if (checkConflictClues(newState.unlocked_clues, caseData.conflict_dictionary)) {
@@ -418,15 +456,62 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
     if (!selectedNPC || !msg.trim()) return;
     setNpcDialogue(prev => [...prev, { role: 'agent', text: msg }]);
     setIsProcessing(true);
+    const emo = getEmotion(npcEmotionState, selectedNPC.npc_id);
     try {
       const result = await getNPCDialogue({
         npcId: selectedNPC.npc_id,
         agentStatement: msg,
         gameState,
         caseData,
-        agentStrategy
+        agentStrategy,
+        emotionLevel: emo.level,
+        refusesTopic: emo.refuses_topic,
       });
       setNpcDialogue(prev => [...prev, { role: 'npc', text: result.response, name: result.npc_name }]);
+
+      // ── 情绪状态演进 ──
+      const shift = result.emotion_shift || 0;
+      const nextLevel = shiftEmotion(emo.level, shift);
+      const hostileStreak = shift > 0 ? (emo.hostile_streak || 0) + 1 : 0;
+      setNpcEmotionState(prev => ({
+        ...prev,
+        [selectedNPC.npc_id]: {
+          ...emo, level: nextLevel,
+          history_count: (emo.history_count || 0) + 1,
+          hostile_streak: hostileStreak,
+        },
+      }));
+      if (nextLevel !== emo.level) {
+        setNpcDialogue(prev => [...prev, {
+          role: 'system',
+          text: lang === 'zh'
+            ? `◈ ${selectedNPC.name} 的情绪状态变化：${nextLevel === 'broken' ? '崩溃' : nextLevel === 'shaken' ? '动摇' : '警惕'}`
+            : `◈ ${selectedNPC.name}'s emotional state shifts: ${nextLevel.toUpperCase()}`,
+        }]);
+      }
+      if (nextLevel === 'broken') {
+        setGameState(prev => ({ ...prev, confusion_score: Math.min(100, prev.confusion_score + 6) }));
+      }
+      // 激怒未安抚 → 证人撤回证词，移除一条线索
+      if (nextLevel === 'broken' && hostileStreak >= 3) {
+        const owned = gameStateRef.current.unlocked_clues;
+        if (owned.length) {
+          const lost = owned[Math.floor(Math.random() * owned.length)];
+          const lostClue = caseData.clue_dictionary.find(c => c.clue_id === lost);
+          setGameState(prev => {
+            const clues = prev.unlocked_clues.filter(id => id !== lost);
+            return { ...prev, unlocked_clues: clues, unlocked_clues_set: new Set(clues) };
+          });
+          setLinkedPairs(prev => prev.filter(p => p.a !== lost && p.b !== lost));
+          setNpcEmotionState(prev => ({
+            ...prev,
+            [selectedNPC.npc_id]: { ...prev[selectedNPC.npc_id], refuses_topic: lostClue?.keyword || 'the case' },
+          }));
+          addLine(`\n${lang === 'zh'
+            ? `💀 证人撤回证词：${selectedNPC.name} 被彻底激怒，拒绝再配合。证据「${lostClue?.keyword || lost}」失效。`
+            : `💀 WITNESS RETRACTS TESTIMONY: ${selectedNPC.name} is done cooperating. Evidence "${lostClue?.keyword || lost}" is void.`}`, 'error');
+        }
+      }
       // 破防审讯技能：自动追问 + 概率揭示新线索
       if (result.followup) {
         setNpcDialogue(prev => [...prev,
@@ -471,6 +556,80 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
     }
   };
 
+  // ── 流程 D：错误连线 → 凶手反制事件 ───────────────────────────────────────
+  const triggerVillainCounter = () => {
+    const zh = lang === 'zh';
+    const gs = gameStateRef.current;
+    setGameState(prev => ({ ...prev, confusion_score: Math.min(100, prev.confusion_score + 8) }));
+
+    if (Math.random() < 0.5 && gs.unlocked_clues.length > 0) {
+      const lost = gs.unlocked_clues[Math.floor(Math.random() * gs.unlocked_clues.length)];
+      const lostClue = caseData.clue_dictionary.find(c => c.clue_id === lost);
+      setGameState(prev => {
+        const clues = prev.unlocked_clues.filter(id => id !== lost);
+        return { ...prev, unlocked_clues: clues, unlocked_clues_set: new Set(clues) };
+      });
+      setLinkedPairs(prev => prev.filter(p => p.a !== lost && p.b !== lost));
+      setRedFlash(Date.now());
+      addLine(`\n${zh
+        ? `🔥 凶手反制：你的错误推演暴露了调查方向。证据「${lostClue?.keyword || lost}」已被彻底销毁。`
+        : `🔥 KILLER'S COUNTERSTRIKE: your flawed deduction exposed the trail. Evidence "${lostClue?.keyword || lost}" has been destroyed.`}`, 'trap');
+    } else {
+      const npcs = caseData.npcs || [];
+      const npc = npcs[Math.floor(Math.random() * npcs.length)];
+      const topicClue = gs.unlocked_clues.length
+        ? caseData.clue_dictionary.find(c => c.clue_id === gs.unlocked_clues[0])
+        : null;
+      if (npc) {
+        setNpcEmotionState(prev => ({
+          ...prev,
+          [npc.npc_id]: {
+            ...getEmotion(prev, npc.npc_id),
+            level: 'calm',
+            refuses_topic: topicClue?.keyword || (zh ? '案发当晚的行踪' : 'their whereabouts that night'),
+          },
+        }));
+        setRedFlash(Date.now());
+        addLine(`\n${zh
+          ? `📵 凶手反制：${npc.name} 接到一条神秘警告 — 下次审讯将拒绝谈论「${topicClue?.keyword || '案发当晚'}」。`
+          : `📵 KILLER'S COUNTERSTRIKE: ${npc.name} received a mysterious warning — they will refuse to discuss "${topicClue?.keyword || 'that night'}".`}`, 'trap');
+      }
+    }
+  };
+
+  // ── 流程 C：过场结束 → 注入不可逆状态 ────────────────────────────────────
+  const handleCinematicDone = () => {
+    const c = cinematic;
+    setCinematic(null);
+    if (!c) return;
+    const zh = lang === 'zh';
+    setTruthFragments(c.hidden_ending_progress || truthFragments + 1);
+    addLine(`   └─ ${c.narrative}`, 'narration');
+    if (c.villain_memory) addLine(`\n▚ ${zh ? '凶手视角回忆' : "KILLER'S MEMORY"}\n${c.villain_memory}`, 'thought');
+
+    if (c.is_core_link) {
+      const gs = gameStateRef.current;
+      const locked = (caseData.clue_dictionary || [])
+        .map(x => x.clue_id).filter(id => !gs.unlocked_clues.includes(id));
+      const bonus = locked.length ? locked[Math.floor(Math.random() * locked.length)] : null;
+      setGameState(prev => {
+        const clues = bonus ? [...prev.unlocked_clues, bonus] : prev.unlocked_clues;
+        return {
+          ...prev,
+          unlocked_clues: clues,
+          unlocked_clues_set: new Set(clues),
+          linked_core_pairs: [...(prev.linked_core_pairs || []), c.pairKey],
+        };
+      });
+      if (bonus) {
+        const bc = caseData.clue_dictionary.find(x => x.clue_id === bonus);
+        setNewClueIds(ids => [...ids, bonus]);
+        setTimeout(() => setNewClueIds(ids => ids.filter(id => id !== bonus)), 3000);
+        addLine(`\n${zh ? '🧩 不可逆线索已写入证物库：' : '🧩 IRREVERSIBLE CLUE FILED: '}${bc?.visual_icon || '🔍'} ${bc?.keyword || c.new_clue_hint || bonus}`, 'success');
+      }
+    }
+  };
+
   // ── 推理连线：AI 判定推理有效性 ───────────────────────────────────────────
   const handleLink = async (aId, bId) => {
     const clueA = caseData.clue_dictionary.find(c => c.clue_id === aId);
@@ -482,19 +641,24 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       const result = await linkCheck({ clueA, clueB, caseData, synergyActive });
       setLinkedPairs(prev => [...prev, { a: aId, b: bId, valid: result.is_valid }]);
       if (result.is_valid) {
-        setInsightEvent({
-          id: Date.now(),
-          reveal: result.reveal,
-          keywordA: clueA.keyword, iconA: clueA.visual_icon,
-          keywordB: clueB.keyword, iconB: clueB.visual_icon,
-          synergy: synergyActive,
-        });
         addLine(`\n${t.insightBreak}${clueA.visual_icon} ${clueA.keyword} ⟺ ${clueB.visual_icon} ${clueB.keyword}`, 'success');
-        addLine(`   └─ ${result.reveal}`, 'narration');
+        // ── 推理重演过场：暂停主流程，全屏播放 ──
+        const cine = await linkCinematic({ clueA, clueB, caseData, fragmentsFound: truthFragments });
+        const data = cine || {
+          narrative: result.reveal, is_core_link: false,
+          hidden_ending_progress: truthFragments + 1,
+        };
+        setCinematic({
+          ...data,
+          clueA, clueB,
+          fragmentsBefore: truthFragments,
+          fragmentsTotal: 7,
+          pairKey: `${clueA.keyword} ⟺ ${clueB.keyword}`,
+        });
       } else {
-        addLine(`\n${t.logicInvalid}${clueA.keyword} ⟷ ${clueB.keyword}${t.confusionPlus1}`, 'error');
+        addLine(`\n${t.logicInvalid}${clueA.keyword} ⟷ ${clueB.keyword}`, 'error');
         addLine(`   └─ ${result.reveal}`, 'clue-desc');
-        setGameState(prev => ({ ...prev, confusion_score: Math.min(100, prev.confusion_score + 1) }));
+        triggerVillainCounter();
       }
     } catch (err) {
       addLine(`\n${t.linkFailed}${err.message}`, 'error');
@@ -586,12 +750,27 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         }} />
       )}
 
-      {/* 关键决策面板 */}
-      {playerDecisionPending && (
-        <DecisionPanel
-          pending={playerDecisionPending}
-          onChoose={(tag) => decisionResolveRef.current?.(tag)}
+      {/* 关键决策 · 行动策略卡 */}
+      {decisionCards && (
+        <DecisionCards
+          cards={decisionCards}
+          onChoose={(choice) => decisionResolveRef.current?.(choice)}
         />
+      )}
+
+      {/* 推理重演过场 */}
+      {cinematic && <LinkCinematic data={cinematic} onDone={handleCinematicDone} />}
+
+      {/* 凶手反制红色闪光 */}
+      {redFlash > 0 && (
+        <div key={redFlash} onAnimationEnd={() => setRedFlash(0)}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 150, pointerEvents: 'none',
+            background: 'radial-gradient(ellipse at center, rgba(255,0,32,0.35) 0%, rgba(140,0,16,0.6) 100%)',
+            animation: 'red-strike 0.9s ease-out forwards',
+          }}>
+          <style>{`@keyframes red-strike{0%{opacity:0}15%{opacity:1}100%{opacity:0}}`}</style>
+        </div>
       )}
 
       {/* 危机事件警报 */}
@@ -730,6 +909,14 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
               onClose={() => { setSelectedNPC(null); setNpcDialogue([]); }}
               isProcessing={isProcessing}
               accentColor={accentColor}
+              emotion={getEmotion(npcEmotionState, selectedNPC.npc_id)}
+              hints={buildHints({
+                npc: selectedNPC,
+                clues: caseData.clue_dictionary,
+                unlockedIds: gameState.unlocked_clues,
+                emotionLevel: getEmotion(npcEmotionState, selectedNPC.npc_id).level,
+                lang,
+              })}
             />
           )}
 
@@ -900,7 +1087,7 @@ function TerminalLine({ line, accentColor }) {
   );
 }
 
-function NPCDialogBox({ npc, dialogue, onSend, onClose, isProcessing, accentColor }) {
+function NPCDialogBox({ npc, dialogue, onSend, onClose, isProcessing, accentColor, emotion, hints }) {
   const { t } = useLang();
   const [msg, setMsg] = useState('');
   const ref = useRef(null);
@@ -911,8 +1098,9 @@ function NPCDialogBox({ npc, dialogue, onSend, onClose, isProcessing, accentColo
   return (
     <div className="border-t p-3" style={{ borderColor: `${accentColor}30`, backgroundColor: 'rgba(0,0,0,0.6)' }}>
       <div className="flex items-center justify-between mb-2">
-        <div className="text-xs font-bold" style={{ color: accentColor }}>
-          {npc.avatar} {t.interrogating}: {npc.name} · {npc.role}
+        <div className="text-xs font-bold flex items-center gap-2" style={{ color: accentColor }}>
+          <span>{npc.avatar} {t.interrogating}: {npc.name} · {npc.role}</span>
+          <EmotionBadge level={emotion?.level} />
         </div>
         <button onClick={onClose} className="text-xs opacity-40 hover:opacity-80" style={{ color: accentColor }}>✕</button>
       </div>
@@ -926,6 +1114,7 @@ function NPCDialogBox({ npc, dialogue, onSend, onClose, isProcessing, accentColo
           </div>
         ))}
       </div>
+      <InterrogationHints hints={hints} onPick={(text) => setMsg(text)} />
       <div className="flex gap-2">
         <input
           className="flex-1 bg-transparent border rounded px-2 py-1 text-xs outline-none"

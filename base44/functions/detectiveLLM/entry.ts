@@ -40,7 +40,9 @@ Think in 3-5 sentences maximum.`;
 function buildThinkPrompt(p) {
   const clueList = list(p.unlocked_clues).join(', ') || 'none yet';
   const banned = list(p.ban_list).join(', ') || 'none';
+  const core = list(p.linked_core_pairs, 10).join('; ');
   return `OBSERVATION: ${str(p.observation)}
+${core ? `The Architect has already exposed core connections (${core}) — the killer and related NPCs KNOW they are cornered and have changed behaviour: they destroy evidence, warn witnesses, and act desperately. Factor this in.\n` : ''}
 
 Known clues: ${clueList}
 Confusion level: ${num(p.confusion_score)}/100
@@ -103,7 +105,88 @@ Write a 2-3 sentence atmospheric narration of what the detective discovers. Be s
       return {
         prompt: `You are ${str(p.npc_name, 80)}, ${str(p.npc_role, 120)}. Personality: ${str(p.npc_personality, 600)}. Hidden motive: ${str(p.npc_hidden_motive, 600)}. Public persona: ${str(p.npc_public_persona, 600)}. Stay in character. Respond in 2-3 sentences. The detective knows: ${list(p.known_clues).join(', ') || 'nothing yet'}.
 
-Detective says: ${str(p.agent_statement, 1000)}`,
+Your current emotional state: ${str(p.emotion_level, 20) || 'calm'} (calm / shaken / broken). If broken, you crack and volunteer a real secret. If the detective is aggressive or presents damning evidence, become more shaken.
+${p.refuses_topic ? `You have received a mysterious warning and now REFUSE to discuss: ${str(p.refuses_topic, 200)}.` : ''}
+
+Detective says: ${str(p.agent_statement, 1000)}
+
+Return JSON only: response = your in-character reply; emotion_shift = -1 (you calmed down), 0 (unchanged) or 1 (you became more rattled).`,
+        schema: {
+          type: 'object',
+          properties: {
+            response: { type: 'string' },
+            emotion_shift: { type: 'number', enum: [-1, 0, 1] },
+          },
+          required: ['response', 'emotion_shift'],
+        },
+      };
+
+    case 'generate_decision_cards':
+      return {
+        prompt: `You are the tactical AI of a cyberpunk detective team. Generate exactly 3 distinct ACTION STRATEGY CARDS for the Architect (the player) to choose from.
+
+Case: ${str(p.case_title, 200)}
+Scene: ${str(p.scene_description, 800)}
+Known clues: ${list(p.known_clues).join(', ') || 'none'}
+Confusion: ${num(p.confusion_score)}/100 · AP left: ${num(p.action_points_left)} · Turn: ${num(p.turn_count)}
+AI's own reasoning this turn: ${str(p.thought_process, 1200)}
+
+One card per style: "aggressive", "steady", "deceptive".
+risk_level: "high" | "medium" | "low" (aggressive is usually high, steady low).
+action_tag MUST be one of: talk_to_npc, search_area, examine_clue, check_alibi, present_evidence, interrogate_suspect, access_database, analyze_forensics, tail_suspect, bribe_informant, hack_terminal, check_cctv.
+label: 3-6 words. benefit_desc and risk_desc: one short vivid sentence each.
+
+Return JSON only.`,
+        schema: {
+          type: 'object',
+          properties: {
+            cards: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  style: { type: 'string', enum: ['aggressive', 'steady', 'deceptive'] },
+                  label: { type: 'string' },
+                  risk_level: { type: 'string', enum: ['high', 'medium', 'low'] },
+                  benefit_desc: { type: 'string' },
+                  risk_desc: { type: 'string' },
+                  action_tag: { type: 'string' },
+                },
+                required: ['style', 'label', 'risk_level', 'benefit_desc', 'risk_desc', 'action_tag'],
+              },
+            },
+          },
+          required: ['cards'],
+        },
+      };
+
+    case 'link_cinematic':
+      return {
+        prompt: `You are the narrative director of a cyberpunk detective game. The player just successfully linked two clues. Write the "TRUTH FRAGMENT" flashback cutscene narration.
+
+Case truth (secret): ${str(p.truth_summary)}
+Clue A: ${str(p.clue_a_keyword, 200)} — ${str(p.clue_a_desc, 600)}
+Clue B: ${str(p.clue_b_keyword, 200)} — ${str(p.clue_b_desc, 600)}
+Truth fragments already assembled: ${num(p.fragments_found)} of ${num(p.fragments_total, 7)}
+
+narrative: 3-5 short, fragmented, high-contrast sentences (style of the film Memento) revealing what this connection uncovers — real insight, but do NOT reveal the full solution.
+is_core_link: true only if this connection touches the core logic chain of the case truth.
+hidden_ending_progress: the new number of assembled fragments (previous + 1 normally, +2 if core link), never above ${num(p.fragments_total, 7)}.
+villain_memory: only if is_core_link — 2-3 sentences from the KILLER's point of view, first person, cold and intimate.
+new_clue_hint: only if is_core_link — a short keyword of the irreversible new clue this reveals.
+
+Return JSON only.`,
+        schema: {
+          type: 'object',
+          properties: {
+            narrative: { type: 'string' },
+            is_core_link: { type: 'boolean' },
+            hidden_ending_progress: { type: 'number' },
+            villain_memory: { type: 'string' },
+            new_clue_hint: { type: 'string' },
+          },
+          required: ['narrative', 'is_core_link', 'hidden_ending_progress'],
+        },
       };
 
     case 'judge':

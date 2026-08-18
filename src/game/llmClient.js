@@ -42,6 +42,7 @@ export async function streamThink({ gameState, agentStrategy, chatHistory, banLi
     ban_list: banList || [],
     confusion_score: gameState?.confusion_score || 0,
     turn_count: gameState?.turn_count || 1,
+    linked_core_pairs: gameState?.linked_core_pairs || [],
   });
 
   let i = 0;
@@ -127,8 +128,44 @@ export async function linkCheck({ clueA, clueB, caseData, synergyActive }) {
   return result;
 }
 
+// ── 决策卡牌生成 ───────────────────────────────────────────────────────────
+export async function generateDecisionCards({ gameState, caseData, thoughtProcess }) {
+  const knownClues = (gameState.unlocked_clues || []).map(id => {
+    const c = caseData.clue_dictionary?.find(x => x.clue_id === id);
+    return c ? c.keyword : id;
+  });
+  const result = await llmJson('generate_decision_cards', {
+    case_title: caseData.title,
+    scene_description: caseData.scene?.description || '',
+    known_clues: knownClues,
+    confusion_score: gameState.confusion_score || 0,
+    action_points_left: gameState.action_points_left || 0,
+    turn_count: gameState.turn_count || 0,
+    thought_process: thoughtProcess || '',
+  });
+  return Array.isArray(result?.cards) && result.cards.length ? result.cards.slice(0, 3) : null;
+}
+
+// ── 推理重演过场叙事 ───────────────────────────────────────────────────────
+export async function linkCinematic({ clueA, clueB, caseData, fragmentsFound, fragmentsTotal = 7 }) {
+  const result = await llmJson('link_cinematic', {
+    truth_summary: caseData.truth_summary,
+    clue_a_keyword: clueA.keyword,
+    clue_a_desc: clueA.description,
+    clue_b_keyword: clueB.keyword,
+    clue_b_desc: clueB.description,
+    fragments_found: fragmentsFound || 0,
+    fragments_total: fragmentsTotal,
+  });
+  if (!result?.narrative) return null;
+  return {
+    ...result,
+    hidden_ending_progress: Math.min(fragmentsTotal, Math.max((fragmentsFound || 0) + 1, result.hidden_ending_progress || 0)),
+  };
+}
+
 // ── NPC Dialogue ──────────────────────────────────────────────────────────
-export async function getNPCDialogue({ npcId, agentStatement, gameState, caseData, agentStrategy }) {
+export async function getNPCDialogue({ npcId, agentStatement, gameState, caseData, agentStrategy, emotionLevel = 'calm', refusesTopic = null }) {
   const npc = caseData.npcs?.find(n => n.npc_id === npcId);
   if (!npc) return { response: 'No response.', npc_name: 'Unknown' };
 
@@ -137,7 +174,7 @@ export async function getNPCDialogue({ npcId, agentStatement, gameState, caseDat
     return c ? c.keyword : id;
   });
 
-  const response = await llmText('npc', {
+  const main = await llmJson('npc', {
     npc_name: npc.name,
     npc_role: npc.role,
     npc_personality: npc.personality,
@@ -145,7 +182,11 @@ export async function getNPCDialogue({ npcId, agentStatement, gameState, caseDat
     npc_public_persona: npc.public_persona,
     known_clues: knownClues,
     agent_statement: agentStatement,
+    emotion_level: emotionLevel,
+    refuses_topic: refusesTopic,
   });
+  const response = main?.response || (currentLang === 'en' ? '...silence.' : '……沉默。');
+  const emotionShift = Number(main?.emotion_shift) || 0;
 
   // 破防审讯技能：NPC 回避时自动追问，概率揭示新线索
   const fx = agentStrategy?.skill_effects || {};
@@ -154,7 +195,7 @@ export async function getNPCDialogue({ npcId, agentStatement, gameState, caseDat
     const locked = allIds.filter(id => !(gameState.unlocked_clues || []).includes(id));
     if (locked.length > 0) {
       const bonusClueId = locked[Math.floor(Math.random() * locked.length)];
-      const followup = await llmText('npc', {
+      const followupRes = await llmJson('npc', {
         npc_name: npc.name,
         npc_role: npc.role,
         npc_personality: npc.personality,
@@ -162,12 +203,16 @@ export async function getNPCDialogue({ npcId, agentStatement, gameState, caseDat
         npc_public_persona: npc.public_persona,
         known_clues: knownClues,
         agent_statement: `（探员发动破防审讯，步步紧逼）你在回避什么？我看到你的微表情了。关于「${caseData.clue_dictionary?.find(c => c.clue_id === bonusClueId)?.keyword || '那件事'}」，说实话。`,
+        emotion_level: emotionLevel,
       });
-      return { response, npc_name: npc.name, followup, bonus_clue: bonusClueId };
+      return {
+        response, npc_name: npc.name, emotion_shift: Math.min(1, emotionShift + 1),
+        followup: followupRes?.response || '', bonus_clue: bonusClueId,
+      };
     }
   }
 
-  return { response, npc_name: npc.name };
+  return { response, npc_name: npc.name, emotion_shift: emotionShift };
 }
 
 // ── Judge Evaluation ──────────────────────────────────────────────────────
