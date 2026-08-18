@@ -1,0 +1,187 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// detectiveLLM — Terminal Detective reasoning engine.
+// Runs the game's ReAct prompts through the built-in Base44 InvokeLLM.
+// Prompts live here (server-side); the client only sends bounded game state.
+// ═══════════════════════════════════════════════════════════════════════════
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.40';
+
+const MAX_STR = 2000;
+const MAX_LIST = 40;
+
+function str(v, max = MAX_STR) {
+  if (typeof v !== 'string') return '';
+  return v.slice(0, max);
+}
+
+function list(v, max = MAX_LIST) {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, max).map((x) => str(String(x ?? ''), 200));
+}
+
+function num(v, fallback = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+// ── Prompt builders (ported verbatim from the original client) ─────────────
+function buildSystemPrompt(agent) {
+  return `You are ${str(agent.agent_id, 60) || 'AXIOM-7'}, an elite AI detective agent in a cyberpunk future.
+Role: ${str(agent.role, 80) || 'Lead Investigator'}
+Stance: ${str(agent.base_stance, 80) || 'analytical'}
+Logic Power: ${num(agent.logic_power, 70)}/100
+Observation Focus: ${num(agent.observation_focus, 60)}/100
+
+You investigate crime scenes using the ReAct framework: Observe → Think → Act.
+In your THINK phase, reason through clues, suspect motives, and logical connections.
+Be concise, analytical, and stay in character as a cyberpunk detective AI.
+Think in 3-5 sentences maximum.`;
+}
+
+function buildThinkPrompt(p) {
+  const clueList = list(p.unlocked_clues).join(', ') || 'none yet';
+  const banned = list(p.ban_list).join(', ') || 'none';
+  return `OBSERVATION: ${str(p.observation)}
+
+Known clues: ${clueList}
+Confusion level: ${num(p.confusion_score)}/100
+Turn: ${num(p.turn_count, 1)}
+Banned actions: ${banned}
+
+Analyze the situation and reason about what to investigate next. What logical connections exist? What action should be taken?`;
+}
+
+function historyBlock(history) {
+  if (!Array.isArray(history) || history.length === 0) return '';
+  return (
+    '\n\nRECENT INVESTIGATION LOG:\n' +
+    history
+      .slice(-6)
+      .map((h) => `${str(h?.role, 20)}: ${str(h?.content, 600)}`)
+      .join('\n')
+  );
+}
+
+// Each task returns { prompt, schema? } — schema keeps JSON tasks structured.
+function buildTask(task, p) {
+  switch (task) {
+    case 'think': {
+      const system = buildSystemPrompt(p.agent || {});
+      return {
+        prompt: `${system}${historyBlock(p.chat_history)}\n\n${buildThinkPrompt(p)}`,
+      };
+    }
+
+    case 'action':
+      return {
+        prompt: `You are a detective AI. Based on the thought process, output exactly one action tag in the format [ACTION: action_name]. Valid actions: talk_to_npc, search_area, examine_clue, check_alibi, present_evidence, interrogate_suspect, access_database, analyze_forensics, tail_suspect, bribe_informant, hack_terminal, check_cctv. Output ONLY the action tag, nothing else.
+
+Thought: ${str(p.thought_process)}
+
+Current clues: ${list(p.unlocked_clues).join(', ') || 'none'}
+Turn: ${num(p.turn_count)}
+
+Output action tag:`,
+      };
+
+    case 'settle':
+      return {
+        prompt: `You are a cyberpunk noir Game Master. Be atmospheric, concise, and specific.
+
+You are the Game Master for a cyberpunk detective game. 
+Case: ${str(p.case_title, 200)}
+Scene: ${str(p.scene_description)}
+Action taken: ${str(p.action_name, 80)}
+Known clues: ${list(p.known_clues).join(', ') || 'none'}
+Turn: ${num(p.turn_count)}
+${p.is_illegal ? 'This action is ILLEGAL/invalid.' : ''}
+${p.hint_keyword ? `Hint: Consider revealing clue related to: ${str(p.hint_keyword, 200)}` : ''}
+
+Write a 2-3 sentence atmospheric narration of what the detective discovers. Be specific to the cyberpunk setting. If the action is illegal, describe failure. Keep it under 120 words.`,
+      };
+
+    case 'npc':
+      return {
+        prompt: `You are ${str(p.npc_name, 80)}, ${str(p.npc_role, 120)}. Personality: ${str(p.npc_personality, 600)}. Hidden motive: ${str(p.npc_hidden_motive, 600)}. Public persona: ${str(p.npc_public_persona, 600)}. Stay in character. Respond in 2-3 sentences. The detective knows: ${list(p.known_clues).join(', ') || 'nothing yet'}.
+
+Detective says: ${str(p.agent_statement, 1000)}`,
+      };
+
+    case 'judge':
+      return {
+        prompt: `You are a detective judge. Return only valid JSON.
+
+You are a senior detective judge evaluating a case report.
+Case truth: ${str(p.truth_summary)}
+Player's report: ${str(p.player_report)}
+
+Evaluate the report. Return JSON only:
+{"score": "S/A/B/C/D", "is_passed": true/false, "critique": "brief feedback under 80 words"}
+
+Score guide: S=perfect, A=mostly correct, B=partially correct (pass threshold), C/D=wrong/missing key facts. B and above = passed.`,
+        schema: {
+          type: 'object',
+          properties: {
+            score: { type: 'string', enum: ['S', 'A', 'B', 'C', 'D'] },
+            is_passed: { type: 'boolean' },
+            critique: { type: 'string' },
+          },
+          required: ['score', 'is_passed', 'critique'],
+        },
+      };
+
+    case 'branch':
+      return {
+        prompt: `You are checking if a detective report triggers a wrong-accusation branch. Return JSON only: {"is_absurd": bool, "branch_id": "id or null"}
+
+Report: ${str(p.player_report)}
+Branch triggers:
+${list(p.branch_triggers).join('\n')}
+Branch IDs: ${list(p.branch_ids).join(', ')}
+Return JSON:`,
+        schema: {
+          type: 'object',
+          properties: {
+            is_absurd: { type: 'boolean' },
+            branch_id: { type: ['string', 'null'] },
+          },
+          required: ['is_absurd'],
+        },
+      };
+
+    case 'summarize':
+      return {
+        prompt: `Summarize the investigation progress for agent ${str(p.agent_name, 80)} in 2 sentences.
+
+${list(p.history, 20).join('\n')}`,
+      };
+
+    default:
+      return null;
+  }
+}
+
+export default async function (req) {
+  try {
+    const base44 = createClientFromRequest(req);
+    const body = await req.json();
+    const task = str(body?.task, 20);
+    const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
+
+    const built = buildTask(task, payload);
+    if (!built) {
+      return Response.json({ error: `Unknown task: ${task}` }, { status: 400 });
+    }
+
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt: built.prompt,
+      ...(built.schema ? { response_json_schema: built.schema } : {}),
+    });
+
+    if (built.schema) {
+      return Response.json({ data: result });
+    }
+    return Response.json({ text: typeof result === 'string' ? result : String(result ?? '') });
+  } catch (error) {
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+}
