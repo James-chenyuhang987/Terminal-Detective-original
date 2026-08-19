@@ -3,6 +3,7 @@ import AgentLobby from '@/components/game/AgentLobby';
 import InvestigationTerminal from '@/components/game/InvestigationTerminal';
 import GameLanding from '@/components/game/GameLanding';
 import CaseSelect from '@/components/game/CaseSelect';
+import DetectiveHome from '@/components/game/DetectiveHome';
 
 export default function TerminalDetective() {
   const [screen, setScreen] = useState('LANDING');
@@ -19,8 +20,14 @@ export default function TerminalDetective() {
     setScreen('GAME');
   };
 
-  if (screen === 'LANDING')     return <GameLanding onStart={() => setScreen('LOBBY')} />;
-  if (screen === 'LOBBY')       return <AgentLobby onDeploy={handleDeploy} />;
+  if (screen === 'LANDING')     return <GameLanding onStart={() => setScreen('HOME')} />;
+  if (screen === 'HOME')        return (
+    <DetectiveHome
+      onEnterLobby={() => setScreen('LOBBY')}
+      onOpenCases={() => setScreen('LOBBY')}
+    />
+  );
+  if (screen === 'LOBBY')       return <AgentLobby onDeploy={handleDeploy} onBack={() => setScreen('HOME')} />;
   if (screen === 'CASE_SELECT') return (
     <CaseSelect
       onSelect={handleCaseSelect}
@@ -32,7 +39,7 @@ export default function TerminalDetective() {
     <InvestigationTerminal
       agentStrategy={agentStrategy}
       selectedCase={selectedCase}
-      onGameEnd={() => setScreen('LANDING')}
+      onGameEnd={() => setScreen('HOME')}
       onBackToLobby={() => setScreen('LOBBY')}
     />
   );
