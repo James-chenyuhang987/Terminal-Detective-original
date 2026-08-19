@@ -174,8 +174,20 @@ export const LANG = {
 
 const LangContext = createContext({ lang: 'zh', t: LANG.zh, setLang: () => {} });
 
+const LANG_KEY = 'td_lang_v1';
+
 export function LangProvider({ children }) {
-  const [lang, setLang] = useState('zh');
+  const [lang, setLangState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LANG_KEY);
+      return saved === 'en' || saved === 'zh' ? saved : 'zh';
+    } catch { return 'zh'; }
+  });
+  const setLang = (next) => {
+    const value = typeof next === 'function' ? next(lang) : next;
+    try { localStorage.setItem(LANG_KEY, value); } catch { /* ignore */ }
+    setLangState(value);
+  };
   const t = LANG[lang];
   return <LangContext.Provider value={{ lang, t, setLang }}>{children}</LangContext.Provider>;
 }

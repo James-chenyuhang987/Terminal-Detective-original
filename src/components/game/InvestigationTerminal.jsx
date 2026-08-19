@@ -23,6 +23,8 @@ import CaseFlowMap from '@/components/game/CaseFlowMap';
 import GameOverScreen from '@/components/game/GameOverScreen';
 import OnboardingGuide from '@/components/game/OnboardingGuide';
 import ToolPanelTabs from '@/components/game/ToolPanelTabs';
+import SettingsDrawer from '@/components/game/settings/SettingsDrawer';
+import { useSettings, panelSkin } from '@/lib/settings.jsx';
 
 const ONBOARD_KEY = 'td_onboarding_seen_v1';
 
@@ -30,6 +32,9 @@ const PHASE_COLORS = Phase_Color_Map;
 
 export default function InvestigationTerminal({ agentStrategy, selectedCase, onGameEnd, onBackToLobby }) {
   const { lang, t } = useLang();
+  const { settings } = useSettings();
+  const [showSettings, setShowSettings] = useState(false);
+  const skin = panelSkin(settings.panelLight);
   const caseDataResolved = selectedCase || Case_Data_Lvl_01;
 
   // Resolve localised case data
@@ -783,6 +788,8 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         />
       )}
 
+      {showSettings && <SettingsDrawer onClose={() => setShowSettings(false)} />}
+
       {/* 关键决策 · 行动策略卡 */}
       {decisionCards && (
         <DecisionCards
@@ -848,6 +855,12 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
           ))}
         </div>
         <div className="flex gap-2">
+          <button onClick={() => setShowSettings(true)}
+            title={lang === 'zh' ? '设置' : 'Settings'}
+            className="text-xs px-3 py-1 rounded border transition-all"
+            style={{ borderColor: `${accentColor}50`, color: accentColor, backgroundColor: 'transparent' }}>
+            ⚙️
+          </button>
           <button onClick={() => setShowOnboarding(true)}
             title={lang === 'zh' ? '新手指引' : 'Field Briefing'}
             className="text-xs px-3 py-1 rounded border transition-all"
@@ -927,11 +940,18 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
 
           {/* Report Mode */}
           {reportMode && (
-            <div className="p-4 border-t" style={{ borderColor: '#00ff8830' }}>
-              <div className="text-xs mb-2" style={{ color: '#00ff88' }}>{t.reportTitle}</div>
+            <div className="p-4 border-t" style={{
+              borderColor: '#00ff8830',
+              backgroundColor: settings.panelLight ? skin.bg : 'transparent',
+            }}>
+              <div className="text-xs mb-2" style={{ color: settings.panelLight ? skin.text : '#00ff88' }}>{t.reportTitle}</div>
               <textarea
                 className="w-full bg-transparent border rounded p-3 text-xs outline-none resize-none"
-                style={{ borderColor: '#00ff8850', color: '#00ff88', height: 100 }}
+                style={{
+                  borderColor: settings.panelLight ? skin.border : '#00ff8850',
+                  color: settings.panelLight ? skin.text : '#00ff88',
+                  height: 100,
+                }}
                 placeholder={t.reportPlaceholder}
                 value={reportText}
                 onChange={e => setReportText(e.target.value)}
@@ -989,7 +1009,11 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
 
         {/* Right Sidebar */}
         <div className="w-72 border-l flex flex-col overflow-hidden"
-          style={{ borderColor: `${accentColor}20`, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+          style={{
+            borderColor: settings.panelLight ? skin.border : `${accentColor}20`,
+            backgroundColor: settings.panelLight ? skin.bg : 'rgba(0,0,0,0.4)',
+            color: settings.panelLight ? skin.text : undefined,
+          }}>
           <ToolPanelTabs
             active={toolTab}
             onChange={setToolTab}

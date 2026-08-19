@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLang } from '@/lib/lang.jsx';
+import { useSettings } from '@/lib/settings.jsx';
+import SettingsDrawer from '@/components/game/settings/SettingsDrawer';
 import { LocalStorage } from '@/game/gameState';
 import { DEFAULT_AGENT_CONFIG } from '@/game/caseData';
 import { loadProgression, getLevelFromXP, getXPToNextLevel } from '@/game/agentProgression';
@@ -60,6 +62,7 @@ function defaultPriorities() { return AGENT_DEFS.map(() => PRIORITY_ACTIONS.map(
 
 // ── Particle Canvas — neural network lines ────────────────────────────────────
 function ParticleCanvas({ agents, selectedIdx, accentColor }) {
+  const { settings } = useSettings();
   const canvasRef = useRef(null);
   const particles = useRef([]);
   const frameRef = useRef(null);
@@ -188,7 +191,9 @@ function ParticleCanvas({ agents, selectedIdx, accentColor }) {
       window.removeEventListener('resize', resize);
       cancelAnimationFrame(frameRef.current);
     };
-  }, [selectedIdx]);
+  }, [selectedIdx, settings.particles]);
+
+  if (!settings.particles) return null;
 
   return (
     <canvas ref={canvasRef} style={{
@@ -723,8 +728,9 @@ function AttributePanel({ agent, agentDef, agentIdx, spec, onSpecChange, allAgen
 }
 
 // ── Status Bar ────────────────────────────────────────────────────────────────
-function StatusBar() {
+function StatusBar({ onBack, onOpenSettings }) {
   const [time, setTime] = useState(new Date());
+  const { lang } = useLang();
   useEffect(() => { const id = setInterval(() => setTime(new Date()), 1000); return () => clearInterval(id); }, []);
   return (
     <div style={{
@@ -733,6 +739,14 @@ function StatusBar() {
       background: 'rgba(0,0,0,0.65)', fontFamily: 'monospace', fontSize: '0.5rem', flexShrink: 0,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        {onBack && (
+          <button onClick={onBack} style={{
+            padding: '3px 9px', borderRadius: 6, cursor: 'pointer',
+            border: '1px solid rgba(0,229,255,0.45)', background: 'rgba(0,229,255,0.1)',
+            color: '#00e5ff', fontFamily: 'monospace', fontSize: '0.5rem', letterSpacing: '0.12em',
+            whiteSpace: 'nowrap',
+          }}>◄ {lang === 'zh' ? '侦探之家' : 'HOME'}</button>
+        )}
         <span style={{ color: '#00e5ff', fontWeight: 900, letterSpacing: '0.15em', fontSize: '0.62rem' }}>TD</span>
         <span style={{ color: 'rgba(255,255,255,0.3)', borderLeft: '1px solid rgba(255,255,255,0.1)', paddingLeft: 10 }}>
           USER: <span style={{ color: '#00e5ff' }}>ARCHITECT</span>
@@ -745,6 +759,10 @@ function StatusBar() {
         <span style={{ color: '#00e5ff', fontWeight: 700 }}>
           {time.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
         </span>
+        <button onClick={onOpenSettings} title={lang === 'zh' ? '设置' : 'Settings'} style={{
+          padding: '2px 7px', borderRadius: 6, cursor: 'pointer', fontSize: 12,
+          border: '1px solid rgba(0,229,255,0.4)', background: 'rgba(0,229,255,0.1)', color: '#00e5ff',
+        }}>⚙️</button>
       </div>
     </div>
   );
@@ -908,7 +926,9 @@ function DeployControls({ onDeploy, onSave, onLoad, synergyOver, synergy, onAppl
 }
 
 // ── Main HolographicLobby ─────────────────────────────────────────────────────
-export default function HolographicLobby({ onDeploy }) {
+export default function HolographicLobby({ onDeploy, onBack }) {
+  const { settings } = useSettings();
+  const [showSettings, setShowSettings] = useState(false);
   const [specs, setSpecs] = useState(() => {
     const saved = LocalStorage.loadTeamConfig();
     if (saved?.specs && Array.isArray(saved.specs) && saved.specs.length === 3) return saved.specs;
@@ -1002,10 +1022,12 @@ export default function HolographicLobby({ onDeploy }) {
       overflow: 'hidden', position: 'relative',
     }}>
       {/* Scanlines */}
-      <div style={{
-        position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0,
-        backgroundImage: 'repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.1) 2px, rgba(0,0,0,0.1) 4px)',
-      }}/>
+      {settings.scanlines && (
+        <div style={{
+          position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0,
+          backgroundImage: 'repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.1) 2px, rgba(0,0,0,0.1) 4px)',
+        }}/>
+      )}
 
       {/* Corner brackets */}
       {[
@@ -1017,7 +1039,9 @@ export default function HolographicLobby({ onDeploy }) {
         <div key={i} style={{ position: 'absolute', width: 36, height: 36, pointerEvents: 'none', zIndex: 10, ...s }}/>
       ))}
 
-      <StatusBar />
+      <StatusBar onBack={onBack} onOpenSettings={() => setShowSettings(true)} />
+
+      {showSettings && <SettingsDrawer onClose={() => setShowSettings(false)} />}
 
       {/* 协同技能解锁特效 */}
       <SynergyUnlockFX
