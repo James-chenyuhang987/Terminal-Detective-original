@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLang } from '@/lib/lang.jsx';
+import StoryBriefing from '@/components/game/StoryBriefing';
 
 const STYLE_META = {
   aggressive: { icon: '⚔️', zh: '激进', en: 'AGGRESSIVE', color: '#ff3860' },
@@ -8,7 +9,7 @@ const STYLE_META = {
 };
 const RISK_COLOR = { high: '#ff3860', medium: '#ffaa00', low: '#00ff88' };
 
-export default function DecisionCards({ cards, onChoose, timeLimit = 40 }) {
+export default function DecisionCards({ cards, onChoose, timeLimit = 40, story }) {
   const { lang } = useLang();
   const zh = lang === 'zh';
   const [left, setLeft] = useState(timeLimit);
@@ -29,8 +30,10 @@ export default function DecisionCards({ cards, onChoose, timeLimit = 40 }) {
       background: 'radial-gradient(ellipse at center, rgba(4,10,26,0.86) 0%, rgba(0,0,0,0.94) 100%)',
       backdropFilter: 'blur(6px)',
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      fontFamily: 'monospace', padding: 20,
+      fontFamily: 'monospace', padding: 20, overflowY: 'auto',
     }}>
+      <StoryBriefing story={story} />
+
       <div style={{ textAlign: 'center', marginBottom: 16 }}>
         <div style={{ color: '#00e5ff', fontSize: '1.15rem', fontWeight: 900, letterSpacing: '0.2em', textShadow: '0 0 14px #00e5ff' }}>
           {zh ? '◈ 关键决策 · 行动策略卡' : '◈ KEY DECISION · STRATEGY CARDS'}
@@ -47,7 +50,7 @@ export default function DecisionCards({ cards, onChoose, timeLimit = 40 }) {
           return (
             <button key={i} onClick={() => onChoose({ card: c })}
               style={{
-                width: 260, minHeight: 310, textAlign: 'left', cursor: 'pointer',
+                width: 214, minHeight: 258, textAlign: 'left', cursor: 'pointer',
                 display: 'flex', flexDirection: 'column',
                 border: `1px solid ${m.color}55`, borderRadius: 16, overflow: 'hidden',
                 background: `linear-gradient(160deg, ${m.color}18 0%, rgba(0,0,0,0.6) 70%)`,
@@ -59,8 +62,8 @@ export default function DecisionCards({ cards, onChoose, timeLimit = 40 }) {
               onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-6px)'; e.currentTarget.style.boxShadow = `0 0 30px ${m.color}55`; }}
               onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = `0 0 18px ${m.color}22`; }}
             >
-              <div style={{ padding: '18px 16px 10px', textAlign: 'center' }}>
-                <div style={{ fontSize: 44, lineHeight: 1 }}>{m.icon}</div>
+              <div style={{ padding: '14px 14px 8px', textAlign: 'center' }}>
+                <div style={{ fontSize: 34, lineHeight: 1 }}>{m.icon}</div>
                 <div style={{ fontSize: '0.8rem', color: m.color, fontWeight: 900, letterSpacing: '0.12em', marginTop: 8 }}>
                   {zh ? m.zh : m.en}
                 </div>

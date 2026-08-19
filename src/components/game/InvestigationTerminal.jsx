@@ -22,6 +22,7 @@ import DecisionLog from '@/components/game/DecisionLog';
 import CaseFlowMap from '@/components/game/CaseFlowMap';
 import GameOverScreen from '@/components/game/GameOverScreen';
 import OnboardingGuide from '@/components/game/OnboardingGuide';
+import ToolPanelTabs from '@/components/game/ToolPanelTabs';
 
 const ONBOARD_KEY = 'td_onboarding_seen_v1';
 
@@ -66,6 +67,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
   const [judgeResult, setJudgeResult] = useState(null);
   const [selectedNPC, setSelectedNPC] = useState(null);
   const [npcDialogue, setNpcDialogue] = useState([]);
+  const [toolTab, setToolTab] = useState('evidence');
   const [showBoard, setShowBoard] = useState(false);
   const [showDecisionLog, setShowDecisionLog] = useState(false);
   const [showFlowMap, setShowFlowMap] = useState(false);
@@ -82,6 +84,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
   const [finalJudgeResult, setFinalJudgeResult] = useState(null);
   // ── 关键决策 / 危机事件 / 推理连线 ──
   const [decisionCards, setDecisionCards] = useState(null);
+  const [decisionStory, setDecisionStory] = useState(null);
   const [cinematic, setCinematic] = useState(null);
   const [npcEmotionState, setNpcEmotionState] = useState({});
   const [truthFragments, setTruthFragments] = useState(0);
@@ -239,9 +242,21 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
             { style: 'aggressive', label: 'present_evidence', risk_level: 'high', benefit_desc: t.riskAggressiveDesc, risk_desc: '—', action_tag: 'present_evidence' },
             { style: 'deceptive', label: 'bribe_informant', risk_level: 'medium', benefit_desc: t.riskHighDesc, risk_desc: '—', action_tag: 'bribe_informant' },
           ];
+        const zoneId = gs.current_zone || 'zone_datacenter';
+        const zoneName = (caseData.zone_layout || []).find(z => z.zone_id === zoneId)?.name || zoneId;
+        setDecisionStory({
+          zone: zoneId,
+          actionTag: fallbackTag,
+          locationName: zoneName,
+          contacts: (caseData.npcs || []).length,
+          evidence: `${gs.unlocked_clues.length}/${caseData.clue_dictionary.length}`,
+          turn: gs.turn_count + 1,
+          thought: fullThought,
+        });
         setDecisionCards(cards);
         const choice = await new Promise(resolve => { decisionResolveRef.current = resolve; });
         setDecisionCards(null);
+        setDecisionStory(null);
         decisionResolveRef.current = null;
 
         if (choice.freeform) {
@@ -769,6 +784,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
       {decisionCards && (
         <DecisionCards
           cards={decisionCards}
+          story={decisionStory}
           onChoose={(choice) => decisionResolveRef.current?.(choice)}
         />
       )}
@@ -834,48 +850,6 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
             className="text-xs px-3 py-1 rounded border transition-all"
             style={{ borderColor: `${accentColor}50`, color: accentColor, backgroundColor: 'transparent' }}>
             ?
-          </button>
-          <button onClick={() => { setShowLinkBoard(l => !l); setShowBoard(false); setShowDecisionLog(false); setShowFlowMap(false); }}
-            className="text-xs px-3 py-1 rounded border transition-all"
-            style={{ borderColor: '#00ffff50', color: '#00ffff', backgroundColor: showLinkBoard ? '#00ffff20' : 'transparent', position: 'relative' }}>
-            🔗 LINK
-            {linkedPairs.filter(p => p.valid).length > 0 && (
-              <span style={{
-                position: 'absolute', top: -4, right: -4,
-                width: 14, height: 14, borderRadius: '50%',
-                background: '#00ffff', color: '#000',
-                fontSize: '0.45rem', fontWeight: 900,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}>
-                {linkedPairs.filter(p => p.valid).length}
-              </span>
-            )}
-          </button>
-          <button onClick={() => { setShowFlowMap(m => !m); setShowBoard(false); setShowDecisionLog(false); setShowLinkBoard(false); }}
-            className="text-xs px-3 py-1 rounded border transition-all"
-            style={{ borderColor: '#a78bfa50', color: '#a78bfa', backgroundColor: showFlowMap ? '#a78bfa20' : 'transparent' }}>
-            {t.btnMap}
-          </button>
-          <button onClick={() => { setShowBoard(b => !b); setShowDecisionLog(false); setShowFlowMap(false); setShowLinkBoard(false); }}
-            className="text-xs px-3 py-1 rounded border transition-all"
-            style={{ borderColor: `${accentColor}50`, color: accentColor, backgroundColor: showBoard ? `${accentColor}20` : 'transparent' }}>
-            {t.btnBoard}
-          </button>
-          <button onClick={() => { setShowDecisionLog(d => !d); setShowBoard(false); setShowFlowMap(false); setShowLinkBoard(false); }}
-            className="text-xs px-3 py-1 rounded border transition-all"
-            style={{ borderColor: '#ffaa0050', color: '#ffaa00', backgroundColor: showDecisionLog ? '#ffaa0020' : 'transparent', position: 'relative' }}>
-            {t.btnLog}
-            {decisionLog.filter(e => e.isKeyDecision || e.isTrap).length > 0 && (
-              <span style={{
-                position: 'absolute', top: -4, right: -4,
-                width: 14, height: 14, borderRadius: '50%',
-                background: '#ffaa00', color: '#000',
-                fontSize: '0.45rem', fontWeight: 900,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-              }}>
-                {decisionLog.filter(e => e.isKeyDecision || e.isTrap).length}
-              </span>
-            )}
           </button>
           <button onClick={() => setReportMode(r => !r)}
             className="text-xs px-3 py-1 rounded border transition-all"
@@ -1013,7 +987,17 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
         {/* Right Sidebar */}
         <div className="w-72 border-l flex flex-col overflow-hidden"
           style={{ borderColor: `${accentColor}20`, backgroundColor: 'rgba(0,0,0,0.4)' }}>
-          {showLinkBoard ? (
+          <ToolPanelTabs
+            active={toolTab}
+            onChange={setToolTab}
+            accentColor={accentColor}
+            badges={{
+              evidence: gameState.unlocked_clues.length,
+              link: linkedPairs.filter(p => p.valid).length,
+              log: decisionLog.filter(e => e.isKeyDecision || e.isTrap).length,
+            }}
+          />
+          {toolTab === 'link' ? (
             <LinkBoard
               clues={caseData.clue_dictionary}
               unlockedIds={gameState.unlocked_clues}
@@ -1022,7 +1006,7 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
               isChecking={isLinkChecking}
               accentColor={accentColor}
             />
-          ) : showFlowMap ? (
+          ) : toolTab === 'map' ? (
             <CaseFlowMap
               gameState={gameState}
               caseData={caseData}
@@ -1032,9 +1016,9 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
               agentStrategy={agentStrategy}
               onPriorityChange={() => {}}
             />
-          ) : showDecisionLog ? (
+          ) : toolTab === 'log' ? (
             <DecisionLog entries={decisionLog} accentColor={accentColor} />
-          ) : showBoard ? (
+          ) : toolTab === 'board' ? (
             <div className="flex-1 p-2">
               <div className="text-xs mb-2 tracking-widest text-center" style={{ color: accentColor }}>{t.btnBoard}</div>
               <div style={{ height: 'calc(100% - 30px)' }}>
