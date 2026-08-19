@@ -4,11 +4,27 @@ import InvestigationTerminal from '@/components/game/InvestigationTerminal';
 import GameLanding from '@/components/game/GameLanding';
 import CaseSelect from '@/components/game/CaseSelect';
 import DetectiveHome from '@/components/game/DetectiveHome';
+import DetectiveRegistration from '@/components/game/DetectiveRegistration';
+import { loadProfile, saveProfile } from '@/game/playerProfile';
 
 export default function TerminalDetective() {
   const [screen, setScreen] = useState('LANDING');
   const [agentStrategy, setAgentStrategy] = useState(null);
   const [selectedCase, setSelectedCase] = useState(null);
+  const [regBusy, setRegBusy] = useState(false);
+
+  const handleStart = async () => {
+    const profile = await loadProfile();
+    setScreen(profile.detective_name ? 'HOME' : 'REGISTRATION');
+  };
+
+  const handleRegister = async (identity) => {
+    setRegBusy(true);
+    const profile = await loadProfile();
+    await saveProfile({ ...profile, ...identity });
+    setRegBusy(false);
+    setScreen('HOME');
+  };
 
   const handleDeploy = (strategy) => {
     setAgentStrategy(strategy);
@@ -20,11 +36,19 @@ export default function TerminalDetective() {
     setScreen('GAME');
   };
 
-  if (screen === 'LANDING')     return <GameLanding onStart={() => setScreen('HOME')} />;
+  if (screen === 'LANDING')      return <GameLanding onStart={handleStart} />;
+  if (screen === 'REGISTRATION') return (
+    <DetectiveRegistration
+      onConfirm={handleRegister}
+      onBack={() => setScreen('LANDING')}
+      busy={regBusy}
+    />
+  );
   if (screen === 'HOME')        return (
     <DetectiveHome
       onEnterLobby={() => setScreen('LOBBY')}
       onOpenCases={() => setScreen('LOBBY')}
+      onRegister={() => setScreen('REGISTRATION')}
     />
   );
   if (screen === 'LOBBY')       return <AgentLobby onDeploy={handleDeploy} onBack={() => setScreen('HOME')} />;

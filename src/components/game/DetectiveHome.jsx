@@ -18,7 +18,7 @@ const SIDE_ITEMS = [
   { key: 'settings', icon: '🔧', label: '设置', desc: '游戏设置' },
 ];
 
-export default function DetectiveHome({ onEnterLobby, onOpenCases }) {
+export default function DetectiveHome({ onEnterLobby, onOpenCases, onRegister }) {
   const [profile, setProfile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [module, setModule] = useState(null);
@@ -125,7 +125,25 @@ export default function DetectiveHome({ onEnterLobby, onOpenCases }) {
 
           <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', justifyContent: 'center', width: '100%' }}>
             {!named ? (
-              <NameInputDialog onConfirm={handleName} busy={busy} />
+              onRegister
+                ? <div style={{
+                    width: 300, border: '1px solid rgba(0,229,255,0.4)', borderRadius: 14, padding: 20,
+                    background: 'linear-gradient(160deg, rgba(0,229,255,0.12), rgba(0,0,0,0.8))', textAlign: 'center',
+                  }}>
+                    <div style={{ fontSize: 24 }}>🪪</div>
+                    <div style={{ color: '#00e5ff', fontWeight: 900, letterSpacing: '0.16em', fontSize: '0.9rem', margin: '8px 0 6px' }}>
+                      尚未注册身份
+                    </div>
+                    <div style={{ fontSize: '0.6rem', color: 'rgba(255,255,255,0.4)', marginBottom: 14 }}>
+                      设定代号、头像与个性签名
+                    </div>
+                    <button onClick={onRegister} style={{
+                      width: '100%', padding: 11, cursor: 'pointer', borderRadius: 10,
+                      border: '1px solid #00e5ff', background: 'rgba(0,229,255,0.18)',
+                      color: '#cfefff', fontFamily: 'monospace', fontWeight: 900, letterSpacing: '0.18em', fontSize: '0.78rem',
+                    }}>前往注册</button>
+                  </div>
+                : <NameInputDialog onConfirm={handleName} busy={busy} />
             ) : (
               <div style={{
                 width: 300, border: '1px solid rgba(197,160,89,0.5)', borderRadius: 14, padding: '20px',

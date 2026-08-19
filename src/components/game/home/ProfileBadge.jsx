@@ -13,7 +13,7 @@ export default function ProfileBadge({ profile }) {
           background: 'radial-gradient(circle at 32% 28%, rgba(240,217,165,0.35), rgba(30,20,8,0.9))',
           boxShadow: '0 0 22px rgba(197,160,89,0.45), inset 0 1px 0 rgba(255,255,255,0.25)',
           display: 'grid', placeItems: 'center', fontSize: 21,
-        }}>🦅</div>
+        }}>{profile.avatar || '🦅'}</div>
         <div style={{
           position: 'absolute', inset: -4, borderRadius: '50%',
           border: '1px dashed rgba(197,160,89,0.35)',
@@ -43,6 +43,11 @@ export default function ProfileBadge({ profile }) {
         <div style={{ fontSize: '0.58rem', color: 'rgba(0,229,255,0.62)', marginTop: 4, letterSpacing: '0.08em' }}>
           ◈ {profile.rank_title}
         </div>
+        {profile.signature && (
+          <div style={{ fontSize: '0.55rem', color: 'rgba(255,255,255,0.38)', marginTop: 3, maxWidth: 220 }}>
+            “{profile.signature}”
+          </div>
+        )}
       </div>
       <style>{`@keyframes badge-spin{to{transform:rotate(360deg)}}`}</style>
     </div>

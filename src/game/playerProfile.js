@@ -7,6 +7,8 @@ export const XP_PER_LEVEL = 4800;
 
 const DEFAULTS = {
   detective_name: '',
+  avatar: '🕵️',
+  signature: '',
   level: 1,
   xp: 0,
   rank_title: '新手侦探',
