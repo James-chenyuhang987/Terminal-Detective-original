@@ -243,7 +243,10 @@ export default function InvestigationTerminal({ agentStrategy, selectedCase, onG
             { style: 'deceptive', label: 'bribe_informant', risk_level: 'medium', benefit_desc: t.riskHighDesc, risk_desc: '—', action_tag: 'bribe_informant' },
           ];
         const zoneId = gs.current_zone || 'zone_datacenter';
-        const zoneName = (caseData.zone_layout || []).find(z => z.zone_id === zoneId)?.name || zoneId;
+        const zoneList = Array.isArray(caseData.zone_layout)
+          ? caseData.zone_layout
+          : Object.values(caseData.zone_layout || {});
+        const zoneName = zoneList.find(z => z?.zone_id === zoneId)?.name || zoneId;
         setDecisionStory({
           zone: zoneId,
           actionTag: fallbackTag,
