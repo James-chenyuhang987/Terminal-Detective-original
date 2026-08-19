@@ -8,6 +8,7 @@ import InfoCard from '@/components/game/home/InfoCard';
 import SideNavIcons from '@/components/game/home/SideNavIcons';
 import FooterShortcuts from '@/components/game/home/FooterShortcuts';
 import ModulePanel from '@/components/game/home/ModulePanel';
+import HomeBackdrop from '@/components/game/home/HomeBackdrop';
 
 const SIDE_ITEMS = [
   { key: 'warehouse', icon: '🎒', label: '物品仓库', desc: '道具与材料' },
@@ -57,14 +58,20 @@ export default function DetectiveHome({ onEnterLobby, onOpenCases }) {
   return (
     <div style={{
       minHeight: '100vh', position: 'relative', overflowX: 'hidden',
-      background: 'radial-gradient(ellipse at 70% 30%, #12212e 0%, #1a1a1a 45%, #0a0a0c 100%)',
+      background: '#07090e',
       fontFamily: 'monospace', display: 'flex', flexDirection: 'column',
     }}>
+      <HomeBackdrop />
+
       {/* Top bar */}
       <div style={{
+        position: 'relative', zIndex: 2,
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
-        padding: '12px 22px', borderBottom: '1px solid rgba(0,229,255,0.12)',
-        background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(10px)', flexWrap: 'wrap',
+        padding: '12px 22px', borderBottom: '1px solid rgba(0,229,255,0.14)',
+        background: 'linear-gradient(180deg, rgba(4,10,18,0.82), rgba(4,10,18,0.4))',
+        backdropFilter: 'blur(16px) saturate(160%)',
+        boxShadow: '0 6px 26px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.08)',
+        flexWrap: 'wrap',
       }}>
         <ProfileBadge profile={profile} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -80,6 +87,7 @@ export default function DetectiveHome({ onEnterLobby, onOpenCases }) {
 
       {/* Body */}
       <div style={{
+        position: 'relative', zIndex: 2,
         flex: 1, display: 'grid', gap: 20, padding: '26px 22px',
         gridTemplateColumns: 'minmax(190px, 220px) 1fr minmax(180px, 210px)',
         alignItems: 'start',
@@ -98,13 +106,18 @@ export default function DetectiveHome({ onEnterLobby, onOpenCases }) {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18 }}>
           <div style={{ textAlign: 'center' }}>
             <h1 style={{
-              margin: 0, fontSize: 'clamp(1.9rem, 5vw, 3.4rem)', fontWeight: 900, letterSpacing: '0.06em',
-              background: 'linear-gradient(135deg, #ffffff 0%, #00e5ff 55%, #ffffff 100%)',
+              margin: 0, fontSize: 'clamp(2.1rem, 5.4vw, 3.7rem)', fontWeight: 900, letterSpacing: '0.05em',
+              background: 'linear-gradient(180deg, #ffffff 0%, #cfefff 42%, #38b9ff 100%)',
               WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
-              filter: 'drop-shadow(0 0 22px rgba(0,229,255,0.35))',
+              filter: 'drop-shadow(0 3px 2px rgba(0,0,0,0.85)) drop-shadow(0 0 26px rgba(0,180,255,0.55))',
             }}>
               侦探{named ? profile.detective_name : 'XXX'}的家
             </h1>
+            <div style={{
+              width: 200, height: 1, margin: '10px auto 0',
+              background: 'linear-gradient(to right, transparent, rgba(0,229,255,0.7), transparent)',
+              boxShadow: '0 0 12px rgba(0,229,255,0.6)',
+            }} />
             <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.4)', marginTop: 8, letterSpacing: '0.14em' }}>
               每一个线索，都是揭开真相的钥匙 🔍
             </div>
@@ -146,7 +159,7 @@ export default function DetectiveHome({ onEnterLobby, onOpenCases }) {
       </div>
 
       {/* Footer */}
-      <div style={{ padding: '14px 22px 20px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+      <div style={{ position: 'relative', zIndex: 2, padding: '14px 22px 22px' }}>
         <FooterShortcuts
           items={[
             { key: 'checkin', icon: '📅', label: '每日签到', alert: canCheckin(profile) },

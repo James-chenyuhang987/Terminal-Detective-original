@@ -1,35 +1,51 @@
 import React from 'react';
+import GlassPanel from '@/components/game/home/GlassPanel';
 
 export default function InfoCard({ title, alert, big, unit, desc, btnLabel, icon, onClick }) {
   return (
-    <div style={{
-      border: '1px solid rgba(0,229,255,0.18)', borderRadius: 12, padding: '12px 14px',
-      background: 'linear-gradient(150deg, rgba(10,22,34,0.85), rgba(0,0,0,0.7))',
-      fontFamily: 'monospace', position: 'relative',
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <span style={{ fontSize: '0.7rem', color: '#e8c98a', fontWeight: 900, letterSpacing: '0.1em' }}>
+    <GlassPanel accent="#00e5ff" style={{ padding: '13px 15px', fontFamily: 'monospace' }}>
+      {/* 标题条 */}
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        paddingBottom: 8, marginBottom: 10,
+        borderBottom: '1px solid rgba(0,229,255,0.15)',
+      }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.7rem', color: '#f0d9a5', fontWeight: 900, letterSpacing: '0.12em' }}>
+          <span style={{ width: 3, height: 13, background: '#c5a059', boxShadow: '0 0 8px #c5a059', borderRadius: 2 }} />
           {icon} {title}
         </span>
         {alert && <span style={{
-          width: 14, height: 14, borderRadius: '50%', background: '#ff3860',
+          width: 15, height: 15, borderRadius: '50%', background: '#ff3860', flexShrink: 0,
           color: '#fff', fontSize: '0.5rem', display: 'grid', placeItems: 'center', fontWeight: 900,
+          boxShadow: '0 0 10px #ff3860', animation: 'alert-pulse 1.6s ease-in-out infinite',
         }}>!</span>}
       </div>
+
       {big !== undefined && (
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-          <span style={{ fontSize: '1.5rem', fontWeight: 900, color: '#00e5ff', textShadow: '0 0 14px #00e5ff80', lineHeight: 1 }}>{big}</span>
-          <span style={{ fontSize: '0.58rem', color: 'rgba(255,255,255,0.4)' }}>{unit}</span>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
+          <span style={{
+            fontSize: '1.7rem', fontWeight: 900, lineHeight: 1,
+            background: 'linear-gradient(180deg, #ffffff, #00e5ff)',
+            WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
+            filter: 'drop-shadow(0 0 12px rgba(0,229,255,0.6))',
+          }}>{big}</span>
+          <span style={{ fontSize: '0.58rem', color: 'rgba(255,255,255,0.42)' }}>{unit}</span>
         </div>
       )}
-      {desc && <div style={{ fontSize: '0.6rem', color: 'rgba(255,255,255,0.42)', lineHeight: 1.6, marginTop: 6 }}>{desc}</div>}
-      <button onClick={onClick} style={{
-        marginTop: 10, width: '100%', padding: '6px', cursor: 'pointer', borderRadius: 7,
-        border: '1px solid rgba(0,229,255,0.3)', background: 'rgba(0,229,255,0.07)',
-        color: 'rgba(0,229,255,0.85)', fontFamily: 'monospace', fontSize: '0.6rem', letterSpacing: '0.1em',
-      }}>
+      {desc && <div style={{ fontSize: '0.6rem', color: 'rgba(220,235,255,0.5)', lineHeight: 1.7, marginTop: 6 }}>{desc}</div>}
+
+      <button onClick={onClick}
+        onMouseEnter={e => { e.currentTarget.style.background = 'rgba(0,229,255,0.18)'; e.currentTarget.style.color = '#dffaff'; }}
+        onMouseLeave={e => { e.currentTarget.style.background = 'rgba(0,229,255,0.06)'; e.currentTarget.style.color = 'rgba(0,229,255,0.85)'; }}
+        style={{
+          marginTop: 11, width: '100%', padding: '7px', cursor: 'pointer', borderRadius: 8,
+          border: '1px solid rgba(0,229,255,0.35)', background: 'rgba(0,229,255,0.06)',
+          color: 'rgba(0,229,255,0.85)', fontFamily: 'monospace', fontSize: '0.6rem',
+          letterSpacing: '0.12em', transition: 'all 0.22s',
+        }}>
         {btnLabel} ›
       </button>
-    </div>
+      <style>{`@keyframes alert-pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.18);opacity:.75}}`}</style>
+    </GlassPanel>
   );
 }
